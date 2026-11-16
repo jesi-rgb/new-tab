@@ -1,4 +1,5 @@
 import { loadSettings, saveSettings, type Settings, type Shortcut } from './settings';
+import type { PrRange } from './github';
 
 class SettingsStore {
 	current = $state<Settings>(loadSettings());
@@ -30,6 +31,11 @@ class SettingsStore {
 
 	setWeather(enabled: boolean, latitude: number | null, longitude: number | null, place: string) {
 		this.current.weather = { enabled, latitude, longitude, place };
+		this.save();
+	}
+
+	setPrRange(range: PrRange) {
+		this.current.prRange = range;
 		this.save();
 	}
 }

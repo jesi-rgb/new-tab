@@ -68,10 +68,22 @@ function repoFromUrl(repositoryUrl: string): string {
 	return repositoryUrl.replace('https://api.github.com/repos/', '');
 }
 
-function sevenDaysAgoISO(): string {
-	const d = new Date();
-	d.setDate(d.getDate() - 7);
-	return d.toISOString().slice(0, 10);
+export type PrRange = '1d' | '7d' | '30d' | 'all';
+
+/** Window options for the PR list; `days: null` means no date filter. */
+export const PR_RANGES: Record<PrRange, { label: string; days: number | null }> = {
+	'1d': { label: 'the last day', days: 1 },
+	'7d': { label: 'the last 7 days', days: 7 },
+	'30d': { label: 'the last 30 days', days: 30 },
+	all: { label: 'all time', days: null }
+};
+
+function updatedSinceQuery(range: PrRange): string {
+	const { days } = PR_RANGES[range];
+	if (days === null) return '';
+	const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+	// Search accepts ISO 8601 timestamps; drop milliseconds.
+	return ` updated:>=${since.toISOString().slice(0, 19)}Z`;
 }
 
 function repoScopeQuery(repos: string[]): string {
@@ -106,7 +118,7 @@ async function searchIssues(query: string, token: string): Promise<SearchItem[]>
 
 /**
  * Fetch pull requests involving the user (author, assignee, mentions, review requests)
- * updated in the last 7 days. Optionally scope to specific repos.
+ * updated within `range`. Optionally scope to specific repos.
  *
  * A second search identifies PRs where a review is still pending from the user
  * (`review-requested:`), which is used to flag `reviewRequested` on each result.
@@ -114,13 +126,13 @@ async function searchIssues(query: string, token: string): Promise<SearchItem[]>
 export async function fetchPullRequests(
 	username: string,
 	token: string,
-	repos: string[]
+	repos: string[],
+	range: PrRange
 ): Promise<PullRequest[]> {
-	const since = sevenDaysAgoISO();
-	const scope = repoScopeQuery(repos);
+	const filters = updatedSinceQuery(range) + repoScopeQuery(repos);
 
-	const involvesQuery = `is:pr involves:${username} updated:>=${since}${scope}`;
-	const reviewQuery = `is:pr review-requested:${username} updated:>=${since}${scope}`;
+	const involvesQuery = `is:pr involves:${username}${filters}`;
+	const reviewQuery = `is:pr review-requested:${username}${filters}`;
 
 	const [involvesItems, reviewItems] = await Promise.all([
 		searchIssues(involvesQuery, token),

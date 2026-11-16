@@ -1,4 +1,5 @@
 import { browser } from '$app/environment';
+import { PR_RANGES, type PrRange } from './github';
 
 export type Shortcut = {
 	id: string;
@@ -11,6 +12,7 @@ export type Settings = {
 	token: string;
 	repos: string[];
 	shortcuts: Shortcut[];
+	prRange: PrRange;
 	weather: {
 		enabled: boolean;
 		latitude: number | null;
@@ -28,6 +30,7 @@ export const defaultSettings: Settings = {
 	shortcuts: [
 		{ id: crypto.randomUUID(), label: 'GitHub', url: 'https://github.com' }
 	],
+	prRange: '7d',
 	weather: {
 		enabled: true,
 		latitude: null,
@@ -45,6 +48,10 @@ export function loadSettings(): Settings {
 		return {
 			...structuredClone(defaultSettings),
 			...parsed,
+			prRange:
+				parsed.prRange && Object.hasOwn(PR_RANGES, parsed.prRange)
+					? parsed.prRange
+					: defaultSettings.prRange,
 			weather: { ...defaultSettings.weather, ...(parsed.weather ?? {}) }
 		};
 	} catch {

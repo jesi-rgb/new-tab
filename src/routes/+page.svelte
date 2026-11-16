@@ -5,6 +5,7 @@
 	import PrItem from '$lib/components/PrItem.svelte';
 	import Shortcuts from '$lib/components/Shortcuts.svelte';
 	import WeatherWidget from '$lib/components/WeatherWidget.svelte';
+	import { PR_RANGES, type PrRange } from '$lib/github';
 
 	let setupOpen = $state(!settings.configured);
 	let now = $state(new Date());
@@ -28,6 +29,13 @@
 	const timeLabel = $derived(
 		now.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
 	);
+
+	const rangeLabel = $derived(PR_RANGES[settings.current.prRange].label);
+
+	function changeRange(range: PrRange) {
+		settings.setPrRange(range);
+		prStore.load();
+	}
 
 	$effect(() => {
 		if (settings.configured && prStore.lastLoaded === null) prStore.load();
@@ -60,7 +68,19 @@
 	<div class="grid">
 		<section class="prs">
 			<div class="section-head">
-				<h2>Pull requests from the last 7 days</h2>
+				<h2>
+					Pull requests from
+					<select
+						class="range"
+						aria-label="Time range"
+						value={settings.current.prRange}
+						onchange={(e) => changeRange(e.currentTarget.value as PrRange)}
+					>
+						{#each Object.entries(PR_RANGES) as [value, { label }] (value)}
+							<option {value}>{label}</option>
+						{/each}
+					</select>
+				</h2>
 				<button class="refresh" onclick={() => prStore.load()} disabled={prStore.loading}>
 					<svg
 						width="15"
@@ -163,7 +183,9 @@
 			{#if prStore.loading && prStore.prs.length === 0}
 				<div class="notice">Loading pull requests…</div>
 			{:else if prStore.prs.length === 0 && !prStore.error}
-				<div class="notice">No pull requests in the last 7 days.</div>
+				<div class="notice">
+					No pull requests{settings.current.prRange === 'all' ? '' : ` in ${rangeLabel}`}.
+				</div>
 			{:else if prStore.filteredPrs.length === 0}
 				<div class="notice">No matching pull requests.</div>
 			{:else}
@@ -267,6 +289,24 @@
 		margin: 0;
 		font-size: 1.5rem;
 		letter-spacing: -0.02em;
+	}
+
+	.range {
+		font: inherit;
+		letter-spacing: inherit;
+		color: inherit;
+		background: none;
+		border: none;
+		border-bottom: 2px dashed var(--border-strong);
+		padding: 0;
+		field-sizing: content;
+		cursor: pointer;
+	}
+
+	.range:hover,
+	.range:focus-visible {
+		border-bottom-color: var(--accent);
+		outline: none;
 	}
 
 	.refresh {

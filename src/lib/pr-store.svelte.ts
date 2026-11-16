@@ -25,6 +25,8 @@ class PrStore {
 	branches = $state<Record<number, string | undefined>>({});
 	dashboardUrls = $state<Record<number, string | undefined>>({});
 	stamped = $state<Record<number, boolean | undefined>>({});
+	// Bumped per load(); responses from superseded loads are dropped.
+	private loadSeq = 0;
 
 	repoList = $derived.by(() => {
 		const seen = new Set<string>();
@@ -65,14 +67,18 @@ class PrStore {
 
 	async load() {
 		if (!settings.configured) return;
+		const seq = ++this.loadSeq;
 		this.loading = true;
 		this.error = '';
 		try {
-			this.prs = await fetchPullRequests(
+			const prs = await fetchPullRequests(
 				settings.current.username,
 				settings.current.token,
-				settings.current.repos
+				settings.current.repos,
+				settings.current.prRange
 			);
+			if (seq !== this.loadSeq) return;
+			this.prs = prs;
 			this.stats = computeStats(this.prs);
 			this.lastLoaded = Date.now();
 			this.ciStatuses = {};
@@ -82,9 +88,10 @@ class PrStore {
 			this.loadCiStatuses();
 			this.loadDashboardUrlsAndStamps();
 		} catch (e) {
+			if (seq !== this.loadSeq) return;
 			this.error = e instanceof Error ? e.message : 'Failed to load pull requests.';
 		} finally {
-			this.loading = false;
+			if (seq === this.loadSeq) this.loading = false;
 		}
 	}
 
