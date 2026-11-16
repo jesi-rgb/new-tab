@@ -110,12 +110,14 @@ else
     --service 443:3000/tls+http
 fi
 
-# Remove the existing instance and wait until it's gone.
+# Remove the existing instance and wait until it's gone. Address it as
+# metro/name: a bare name fans out to every configured metro, and one
+# unreachable metro (e.g. a 401) fails the whole delete.
 if grep -q "/$INSTANCE_NAME$" <<<"$(list_quiet instances)"; then
   echo "Removing existing instance..."
-  unikraft instances delete "$INSTANCE_NAME"
+  unikraft instances delete "$METRO/$INSTANCE_NAME"
   echo "Waiting for instance to be removed..."
-  unikraft instances wait "$INSTANCE_NAME" --state stopped 2>/dev/null || true
+  unikraft instances wait "$METRO/$INSTANCE_NAME" --state stopped 2>/dev/null || true
 fi
 
 echo "Building image..."
