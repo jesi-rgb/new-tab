@@ -2,18 +2,19 @@
 	import {
 		BadgeCheck,
 		Check,
-		CirclePlay,
 		CloudCheck,
 		ExternalLink,
 		GitBranch,
-		Globe,
-		MessageSquareText,
+		Layers,
+		GlobeCheck,
+		MessagesCircle,
 	} from "@lucide/svelte";
 	import {
 		relativeTime,
 		type PullRequest,
 		type CiStatus,
 	} from "$lib/github";
+	import CiIcon from "./CiIcon.svelte";
 
 	let {
 		pr,
@@ -21,12 +22,15 @@
 		branch,
 		dashboardUrl,
 		stamped = false,
+		stack,
 	}: {
 		pr: PullRequest;
 		ci?: CiStatus;
 		branch?: string;
 		dashboardUrl?: string;
 		stamped?: boolean;
+		/** 1-based position in merge order within a stack of `size` PRs. */
+		stack?: { index: number; size: number };
 	} = $props();
 
 	let copied = $state<"prompt" | "branch" | null>(null);
@@ -128,13 +132,22 @@
 					>
 						{repoName(pr.repo)}
 					</span>
+					{#if stack}
+						<span
+							class="indicator stack-pos"
+							title="PR {stack.index} of {stack.size} in this stack (merge order)"
+						>
+							<Layers size={12} strokeWidth={2.5} />
+							{stack.index}/{stack.size}
+						</span>
+					{/if}
 					{#if ci && ci.state !== "none"}
 						<span
 							class="indicator ci-{ci.state}"
 							title={ciLabel(ci)}
 							aria-label={ciLabel(ci)}
 						>
-							<CirclePlay size={20} />
+							<CiIcon status={ci.state} />
 						</span>
 					{/if}
 					{#if stamped}
@@ -198,7 +211,7 @@
 					title="Open preview dashboard"
 					aria-label="Open preview dashboard"
 				>
-					<Globe size={20} />
+					<GlobeCheck size={20} />
 				</a>
 				<button
 					type="button"
@@ -211,7 +224,7 @@
 					{#if copied === "prompt"}
 						<Check size={20} />
 					{:else}
-						<MessageSquareText size={20} />
+						<MessagesCircle size={20} />
 					{/if}
 				</button>
 			{/if}
@@ -338,7 +351,16 @@
 	}
 
 	.indicator.ci-pending {
-		color: #bc4c00;
+		color: var(--attention);
+	}
+
+	.indicator.stack-pos {
+		align-items: center;
+		gap: 0.2rem;
+		font-size: 0.72rem;
+		font-weight: 700;
+		font-variant-numeric: tabular-nums;
+		color: var(--text-muted);
 	}
 
 	.sub {

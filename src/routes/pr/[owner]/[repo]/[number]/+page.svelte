@@ -11,6 +11,7 @@
 	} from '$lib/github';
 	import { marked } from 'marked';
 	import DOMPurify from 'dompurify';
+	import CiIcon from '$lib/components/CiIcon.svelte';
 
 	marked.setOptions({ breaks: true, gfm: true });
 
@@ -194,19 +195,7 @@
 					<div class="ci-summary ci-loading">Loading CI status…</div>
 				{:else if ci && ci.state !== 'none'}
 					<div class="ci-summary ci-{ci.state}">
-						{#if ci.state === 'success'}
-							<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
-								<path d="M13.78 4.22a.75.75 0 0 1 0 1.06l-6.5 6.5a.75.75 0 0 1-1.06 0l-3.25-3.25a.75.75 0 1 1 1.06-1.06L6.5 10.94l5.97-5.97a.75.75 0 0 1 1.06 0Z" />
-							</svg>
-						{:else if ci.state === 'failure'}
-							<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
-								<path d="M2.343 13.657A8 8 0 1 1 13.657 2.343 8 8 0 0 1 2.343 13.657ZM6.03 4.97a.75.75 0 0 0-1.06 1.06L6.94 8l-1.97 1.97a.75.75 0 1 0 1.06 1.06L8 9.06l1.97 1.97a.75.75 0 1 0 1.06-1.06L9.06 8l1.97-1.97a.75.75 0 1 0-1.06-1.06L8 6.94Z" />
-							</svg>
-						{:else}
-							<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
-								<path d="M8 0a8 8 0 1 0 0 16A8 8 0 0 0 8 0Zm.75 4v4.25l3 1.5-.75 1.5-3.75-1.9V4h1.5Z" />
-							</svg>
-						{/if}
+						<CiIcon status={ci.state} size={16} strokeWidth={2.25} />
 						{ciSummaryLabel(ci)}
 					</div>
 
@@ -215,19 +204,7 @@
 							{@const icon = checkIcon(check.conclusion, check.status)}
 							<li class="check">
 								<span class="check-icon check-{icon}" aria-hidden="true">
-									{#if icon === 'success'}
-										<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
-											<path d="M13.78 4.22a.75.75 0 0 1 0 1.06l-6.5 6.5a.75.75 0 0 1-1.06 0l-3.25-3.25a.75.75 0 1 1 1.06-1.06L6.5 10.94l5.97-5.97a.75.75 0 0 1 1.06 0Z" />
-										</svg>
-									{:else if icon === 'failure'}
-										<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
-											<path d="M2.343 13.657A8 8 0 1 1 13.657 2.343 8 8 0 0 1 2.343 13.657ZM6.03 4.97a.75.75 0 0 0-1.06 1.06L6.94 8l-1.97 1.97a.75.75 0 1 0 1.06 1.06L8 9.06l1.97 1.97a.75.75 0 1 0 1.06-1.06L9.06 8l1.97-1.97a.75.75 0 1 0-1.06-1.06L8 6.94Z" />
-										</svg>
-									{:else}
-										<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
-											<path d="M8 0a8 8 0 1 0 0 16A8 8 0 0 0 8 0Zm.75 4v4.25l3 1.5-.75 1.5-3.75-1.9V4h1.5Z" />
-										</svg>
-									{/if}
+									<CiIcon status={icon} size={15} strokeWidth={2.25} />
 								</span>
 								<span class="check-name">{check.name}</span>
 								{#if check.conclusion}
@@ -410,8 +387,8 @@
 	}
 
 	.ci-summary.ci-pending {
-		color: #9a6700;
-		background: rgba(154, 103, 0, 0.12);
+		color: var(--attention);
+		background: color-mix(in srgb, var(--attention) 14%, transparent);
 	}
 
 	.checks {
@@ -450,7 +427,7 @@
 	}
 
 	.check-icon.check-pending {
-		color: #9a6700;
+		color: var(--attention);
 	}
 
 	.check-name {

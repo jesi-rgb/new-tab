@@ -362,14 +362,19 @@ export async function fetchCiStatus(
 	return { state, checks };
 }
 
+/** Branch refs of a pull request; `headRepo` is null when the fork is gone. */
+export type PrRefs = {
+	sha: string;
+	head: string;
+	base: string;
+	headRepo: string | null;
+};
+
 /**
- * Fetch the head commit info (SHA + branch name) for a pull request given
- * its API URL (as returned by the search API's `pull_request.url` field).
+ * Fetch the head commit SHA plus head/base branch names for a pull request
+ * given its API URL (as returned by the search API's `pull_request.url` field).
  */
-export async function fetchPrHead(
-	pullUrl: string,
-	token: string
-): Promise<{ sha: string; ref: string } | null> {
+export async function fetchPrRefs(pullUrl: string, token: string): Promise<PrRefs | null> {
 	const headers: Record<string, string> = {
 		Accept: 'application/vnd.github+json',
 		'X-GitHub-Api-Version': '2022-11-28'
@@ -379,9 +384,17 @@ export async function fetchPrHead(
 	const res = await fetch(pullUrl, { headers });
 	if (!res.ok) return null;
 
-	const data = (await res.json()) as { head?: { sha?: string; ref?: string } };
-	if (!data.head?.sha || !data.head?.ref) return null;
-	return { sha: data.head.sha, ref: data.head.ref };
+	const data = (await res.json()) as {
+		head?: { sha?: string; ref?: string; repo?: { full_name?: string } | null };
+		base?: { ref?: string };
+	};
+	if (!data.head?.sha || !data.head.ref || !data.base?.ref) return null;
+	return {
+		sha: data.head.sha,
+		head: data.head.ref,
+		base: data.base.ref,
+		headRepo: data.head.repo?.full_name ?? null
+	};
 }
 
 type IssueCommentResponse = {

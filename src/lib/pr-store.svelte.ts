@@ -1,6 +1,6 @@
 import {
 	fetchPullRequests,
-	fetchPrHead,
+	fetchPrRefs,
 	fetchCiStatus,
 	fetchDashboardUrl,
 	fetchStamped,
@@ -9,9 +9,26 @@ import {
 	type PullRequest,
 	type PullRequestStats,
 	type PrCategory,
+	type PrRefs,
 	type CiStatus
 } from './github';
+import { browser } from '$app/environment';
+import { groupStacks } from './stacks';
 import { settings } from './settings.svelte';
+
+// Collapsed stacks, keyed by the bottom PR's id (PrGroup.key). Kept across
+// new tabs so a stack you folded away stays folded.
+const COLLAPSED_KEY = 'new-tab:collapsed-stacks';
+
+function loadCollapsed(): Set<number> {
+	if (!browser) return new Set();
+	try {
+		const ids: unknown = JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? '[]');
+		return new Set(Array.isArray(ids) ? ids.filter((id) => typeof id === 'number') : []);
+	} catch {
+		return new Set();
+	}
+}
 
 class PrStore {
 	prs = $state<PullRequest[]>([]);
@@ -22,9 +39,10 @@ class PrStore {
 	filter = $state<PrCategory | null>(null);
 	repoFilter = $state<string | null>(null);
 	ciStatuses = $state<Record<number, CiStatus | undefined>>({});
-	branches = $state<Record<number, string | undefined>>({});
+	refs = $state<Record<number, PrRefs | undefined>>({});
 	dashboardUrls = $state<Record<number, string | undefined>>({});
 	stamped = $state<Record<number, boolean | undefined>>({});
+	collapsedStacks = $state(loadCollapsed());
 	// Bumped per load(); responses from superseded loads are dropped.
 	private loadSeq = 0;
 
@@ -57,12 +75,22 @@ class PrStore {
 		)
 	);
 
+	filteredGroups = $derived(groupStacks(this.filteredPrs, this.refs));
+	reviewRequestedGroups = $derived(groupStacks(this.reviewRequestedPrs, this.refs));
+
 	toggleFilter(category: PrCategory) {
 		this.filter = this.filter === category ? null : category;
 	}
 
 	toggleRepoFilter(repo: string) {
 		this.repoFilter = this.repoFilter === repo ? null : repo;
+	}
+
+	toggleStack(key: number) {
+		const next = new Set(this.collapsedStacks);
+		if (!next.delete(key)) next.add(key);
+		this.collapsedStacks = next;
+		localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...next]));
 	}
 
 	async load() {
@@ -82,7 +110,7 @@ class PrStore {
 			this.stats = computeStats(this.prs);
 			this.lastLoaded = Date.now();
 			this.ciStatuses = {};
-			this.branches = {};
+			this.refs = {};
 			this.dashboardUrls = {};
 			this.stamped = {};
 			this.loadCiStatuses();
@@ -96,8 +124,9 @@ class PrStore {
 	}
 
 	/**
-	 * Fetch head info (branch name, and CI status for non-merged/closed PRs)
-	 * in the background. Updates state progressively as each result comes in.
+	 * Fetch branch refs (branch name, stack links, and CI status for
+	 * non-merged/closed PRs) in the background. Updates state progressively as
+	 * each result comes in.
 	 */
 	private loadCiStatuses() {
 		const token = settings.current.token;
@@ -106,15 +135,15 @@ class PrStore {
 		for (const pr of candidates) {
 			(async () => {
 				try {
-					const head = await fetchPrHead(pr.pullUrl!, token);
-					if (!head) return;
-					this.branches = { ...this.branches, [pr.id]: head.ref };
+					const refs = await fetchPrRefs(pr.pullUrl!, token);
+					if (!refs) return;
+					this.refs = { ...this.refs, [pr.id]: refs };
 
 					const cat = prCategory(pr);
 					if (cat !== 'open' && cat !== 'drafts') return;
 					const status = await fetchCiStatus(
 						...(pr.repo.split('/') as [string, string]),
-						head.sha,
+						refs.sha,
 						token
 					);
 					this.ciStatuses = { ...this.ciStatuses, [pr.id]: status };

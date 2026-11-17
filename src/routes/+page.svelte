@@ -3,6 +3,8 @@
 	import { prStore } from '$lib/pr-store.svelte';
 	import SetupModal from '$lib/components/SetupModal.svelte';
 	import PrItem from '$lib/components/PrItem.svelte';
+	import { ChevronRight, Layers } from '@lucide/svelte';
+	import type { PrGroup } from '$lib/stacks';
 	import Shortcuts from '$lib/components/Shortcuts.svelte';
 	import WeatherWidget from '$lib/components/WeatherWidget.svelte';
 	import { PR_RANGES, type PrRange } from '$lib/github';
@@ -47,6 +49,53 @@
 </svelte:head>
 
 <SetupModal bind:open={setupOpen} onsaved={() => prStore.load()} />
+
+{#snippet prGroups(groups: PrGroup[])}
+	{#each groups as group (group.key)}
+		{#if group.prs.length === 1}
+			{@const pr = group.prs[0]}
+			<PrItem {pr} ci={prStore.ciStatuses[pr.id]} branch={prStore.refs[pr.id]?.head}
+				dashboardUrl={prStore.dashboardUrls[pr.id]} stamped={prStore.stamped[pr.id]}
+			/>
+		{:else}
+			{@const collapsed = prStore.collapsedStacks.has(group.key)}
+			<li class="stack" class:collapsed>
+				<button
+					type="button"
+					class="stack-head"
+					aria-expanded={!collapsed}
+					aria-controls="stack-{group.key}"
+					onclick={() => prStore.toggleStack(group.key)}
+				>
+					<span class="chevron"><ChevronRight size={14} strokeWidth={2.5} /></span>
+					<Layers size={14} strokeWidth={2.25} />
+					<span>Stack of {group.prs.length}</span>
+					{#if group.base}
+						<span class="stack-base">into <code>{group.base}</code></span>
+					{/if}
+					<!-- Collapsed digest: the stack's PRs in merge order, each with its CI dot. -->
+					<span class="stack-summary" aria-hidden={!collapsed}>
+						{#each group.prs as pr (pr.id)}
+							<span class="stack-chip ci-{prStore.ciStatuses[pr.id]?.state ?? 'none'}" title={pr.title}>
+								#{pr.number}
+							</span>
+						{/each}
+					</span>
+				</button>
+				<div class="stack-body" id="stack-{group.key}" inert={collapsed}>
+					<ol class="stack-list">
+						{#each group.prs as pr, i (pr.id)}
+							<PrItem {pr} ci={prStore.ciStatuses[pr.id]} branch={prStore.refs[pr.id]?.head}
+								dashboardUrl={prStore.dashboardUrls[pr.id]} stamped={prStore.stamped[pr.id]}
+								stack={{ index: i + 1, size: group.prs.length }}
+							/>
+						{/each}
+					</ol>
+				</div>
+			</li>
+		{/if}
+	{/each}
+{/snippet}
 
 <main class:blurred={setupOpen}>
 	<header class="top">
@@ -167,11 +216,7 @@
 						<span class="review-count">{prStore.reviewRequestedPrs.length}</span>
 					</div>
 					<ul class="pr-list review-list">
-						{#each prStore.reviewRequestedPrs as pr (pr.id)}
-							<PrItem {pr} ci={prStore.ciStatuses[pr.id]} branch={prStore.branches[pr.id]}
-								dashboardUrl={prStore.dashboardUrls[pr.id]} stamped={prStore.stamped[pr.id]}
-							/>
-						{/each}
+						{@render prGroups(prStore.reviewRequestedGroups)}
 					</ul>
 				</div>
 			{/if}
@@ -190,11 +235,7 @@
 				<div class="notice">No matching pull requests.</div>
 			{:else}
 				<ul class="pr-list">
-					{#each prStore.filteredPrs as pr (pr.id)}
-						<PrItem {pr} ci={prStore.ciStatuses[pr.id]} branch={prStore.branches[pr.id]}
-								dashboardUrl={prStore.dashboardUrls[pr.id]} stamped={prStore.stamped[pr.id]}
-							/>
-					{/each}
+					{@render prGroups(prStore.filteredGroups)}
 				</ul>
 			{/if}
 		</section>
@@ -449,8 +490,8 @@
 		width: 8px;
 		height: 8px;
 		border-radius: 999px;
-		background: #d29922;
-		box-shadow: 0 0 0 3px rgba(210, 153, 34, 0.18);
+		background: var(--attention);
+		box-shadow: 0 0 0 3px color-mix(in srgb, var(--attention) 18%, transparent);
 	}
 
 	.review-count {
@@ -463,9 +504,9 @@
 	}
 
 	.review-list {
-		border-color: rgba(210, 153, 34, 0.45);
+		border-color: color-mix(in srgb, var(--attention) 45%, transparent);
 		box-shadow:
-			0 0 0 1px rgba(210, 153, 34, 0.15),
+			0 0 0 1px color-mix(in srgb, var(--attention) 15%, transparent),
 			var(--shadow);
 	}
 
@@ -478,6 +519,160 @@
 		border-radius: var(--radius);
 		box-shadow: var(--shadow);
 		overflow: hidden;
+	}
+
+	/* A stack renders as one collapsible pack: a disclosure header, then its
+	   PRs in merge order behind an accent rail. */
+	.stack {
+		--ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+		list-style: none;
+		border-left: 3px solid var(--accent);
+		background: color-mix(in oklch, var(--accent) 4%, transparent);
+	}
+
+	.stack:not(:last-child) {
+		border-bottom: 1px solid var(--border);
+	}
+
+	.stack-head {
+		display: flex;
+		align-items: center;
+		gap: 0.4rem;
+		width: 100%;
+		min-height: 2.4rem;
+		padding: 0.55rem 1.35rem 0.55rem 1rem;
+		background: none;
+		border: none;
+		font: inherit;
+		font-size: 0.8rem;
+		font-weight: 600;
+		color: var(--accent);
+		text-align: left;
+		transition: background 0.12s ease;
+	}
+
+	.stack-head:hover {
+		background: color-mix(in oklch, var(--accent) 7%, transparent);
+	}
+
+	.stack-head:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: -2px;
+	}
+
+	.chevron {
+		display: inline-flex;
+		transform: rotate(90deg);
+		transition:
+			transform 200ms var(--ease-out),
+			scale 120ms ease-out;
+	}
+
+	.collapsed .chevron {
+		transform: rotate(0deg);
+	}
+
+	.stack-head:active .chevron {
+		scale: 0.85;
+	}
+
+	.stack-base {
+		font-weight: 400;
+		color: var(--text-muted);
+	}
+
+	.stack-base code {
+		font-family: 'SF Mono', monospace;
+		font-size: 0.78rem;
+	}
+
+	.stack-summary {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: flex-end;
+		gap: 0.3rem;
+		margin-left: auto;
+		opacity: 0;
+		visibility: hidden;
+		transition:
+			opacity 150ms ease,
+			visibility 0s 150ms;
+	}
+
+	.collapsed .stack-summary {
+		opacity: 1;
+		visibility: visible;
+		transition: opacity 200ms ease 60ms;
+	}
+
+	.stack-chip {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.3rem;
+		padding: 0.1rem 0.45rem;
+		border-radius: 999px;
+		background: var(--surface);
+		border: 1px solid var(--border-strong);
+		font-size: 0.72rem;
+		font-weight: 600;
+		font-variant-numeric: tabular-nums;
+		color: var(--text-muted);
+	}
+
+	.stack-chip::before {
+		content: '';
+		width: 6px;
+		height: 6px;
+		border-radius: 999px;
+		background: var(--border-strong);
+	}
+
+	.stack-chip.ci-success::before {
+		background: #1a7f37;
+	}
+
+	.stack-chip.ci-failure::before {
+		background: #cf222e;
+	}
+
+	.stack-chip.ci-pending::before {
+		background: var(--attention);
+	}
+
+	/* 0fr <-> 1fr animates to the content's real height; a transition (not a
+	   keyframe) so rapid toggles reverse mid-flight. */
+	.stack-body {
+		display: grid;
+		grid-template-rows: 1fr;
+		transition:
+			grid-template-rows 220ms var(--ease-out),
+			opacity 180ms ease;
+	}
+
+	.collapsed .stack-body {
+		grid-template-rows: 0fr;
+		opacity: 0;
+	}
+
+	.stack-list {
+		min-height: 0;
+		overflow: hidden;
+		margin: 0;
+		padding: 0;
+		border-top: 1px solid var(--border);
+	}
+
+	/* The 0fr track still lays out the list's 1px border; hide it so the
+	   collapsed pack doesn't show a double rule. */
+	.collapsed .stack-list {
+		border-top-color: transparent;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.stack-body,
+		.chevron {
+			transition-property: opacity;
+		}
 	}
 
 	.sidebar {
