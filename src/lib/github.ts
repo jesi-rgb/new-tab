@@ -401,9 +401,10 @@ type IssueCommentResponse = {
 	body: string | null;
 }[];
 
-// The deploy bot marks its comment with this HTML comment; the visible heading
-// is "## 🔐 Dashboard".
-const DASHBOARD_MARKER = '<!-- access password -->';
+// The deploy bot marks its comment with an HTML comment; the visible heading
+// is "## 🔐 Dashboard". The legacy system used "access password"; the EKS
+// environments use "eks-environment".
+const DASHBOARD_MARKERS = ['<!-- access password -->', '<!-- eks-environment -->'];
 
 // The sign-in link carries the password as a query param. Stop at characters
 // that can only come from the surrounding markdown (backtick, pipe, paren).
@@ -412,12 +413,12 @@ const SIGNIN_URL = /https?:\/\/[^\s)|`]*[?&]password=[^\s)|`]+/;
 /**
  * Pull the ready-to-open dashboard URL out of the bot comment, whose body
  * looks like:
- *   <!-- access password -->
+ *   <!-- access password -->   (or <!-- eks-environment -->)
  *   ## 🔐 Dashboard
  *   https://…/auth/signin?password=<password>
  */
 export function parseDashboardUrl(body: string): string | null {
-	if (!body.includes(DASHBOARD_MARKER)) return null;
+	if (!DASHBOARD_MARKERS.some((marker) => body.includes(marker))) return null;
 	return body.match(SIGNIN_URL)?.[0] ?? null;
 }
 
