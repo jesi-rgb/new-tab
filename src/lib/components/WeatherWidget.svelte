@@ -1,58 +1,32 @@
 <script lang="ts">
+	import { createQuery } from '@tanstack/svelte-query';
 	import { settings } from '$lib/settings.svelte';
-	import {
-		fetchWeather,
-		searchLocation,
-		weatherEmoji,
-		type GeoResult,
-		type Weather
-	} from '$lib/weather';
+	import { weatherEmoji, type GeoResult } from '$lib/weather';
+	import { locationSearchQuery, weatherQuery } from '$lib/queries';
 
-	let weather = $state<Weather | null>(null);
-	let loading = $state(false);
-	let error = $state('');
+	const weatherResult = createQuery(weatherQuery);
+	const weather = $derived(weatherResult.data ?? null);
+	const loading = $derived(weatherResult.isLoading);
+	const error = $derived(weatherResult.error?.message ?? '');
+
 	let editing = $state(false);
 	let query = $state('');
-	let results = $state<GeoResult[]>([]);
-	let searching = $state(false);
+	// Trimmed query, updated 300ms after typing stops.
+	let searchTerm = $state('');
 
-	async function load() {
-		const w = settings.current.weather;
-		if (!w.enabled || w.latitude === null || w.longitude === null) return;
-		loading = true;
-		error = '';
-		try {
-			weather = await fetchWeather(w.latitude, w.longitude);
-		} catch (e) {
-			error = e instanceof Error ? e.message : 'Failed to load weather.';
-		} finally {
-			loading = false;
-		}
-	}
-
-	$effect(() => {
-		void settings.current.weather.latitude;
-		void settings.current.weather.longitude;
-		load();
-	});
+	const search = createQuery(() => locationSearchQuery(searchTerm));
+	const results = $derived(search.data ?? []);
+	const searching = $derived(search.isFetching);
 
 	let searchTimer: ReturnType<typeof setTimeout>;
 	function onQueryInput() {
 		clearTimeout(searchTimer);
-		if (query.trim().length < 2) {
-			results = [];
+		const term = query.trim();
+		if (term.length < 2) {
+			searchTerm = '';
 			return;
 		}
-		searchTimer = setTimeout(async () => {
-			searching = true;
-			try {
-				results = await searchLocation(query.trim());
-			} catch {
-				results = [];
-			} finally {
-				searching = false;
-			}
-		}, 300);
+		searchTimer = setTimeout(() => (searchTerm = term), 300);
 	}
 
 	function pick(r: GeoResult) {
@@ -60,7 +34,7 @@
 		settings.setWeather(true, r.latitude, r.longitude, place);
 		editing = false;
 		query = '';
-		results = [];
+		searchTerm = '';
 	}
 
 	function locationLabel(r: GeoResult) {

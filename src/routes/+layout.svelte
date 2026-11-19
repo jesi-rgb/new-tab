@@ -2,6 +2,8 @@
 	import favicon from '$lib/assets/favicon.svg';
 	import 'allo-font/allo-friendly.css';
 	import '../app.css';
+	import { PersistQueryClientProvider } from '@tanstack/svelte-query-persist-client';
+	import { queryClient, persistOptions } from '$lib/queries';
 
 	let { children } = $props();
 </script>
@@ -10,4 +12,6 @@
 	<link rel="icon" href={favicon} />
 </svelte:head>
 
-{@render children()}
+<PersistQueryClientProvider client={queryClient} {persistOptions}>
+	{@render children()}
+</PersistQueryClientProvider>

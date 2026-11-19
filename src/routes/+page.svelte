@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { settings } from '$lib/settings.svelte';
-	import { prStore } from '$lib/pr-store.svelte';
+	import { PrStore } from '$lib/pr-store.svelte';
+	import { invalidateGitHub } from '$lib/queries';
 	import SetupModal from '$lib/components/SetupModal.svelte';
 	import PrItem from '$lib/components/PrItem.svelte';
 	import { ChevronRight, Layers } from '@lucide/svelte';
@@ -8,6 +9,8 @@
 	import Shortcuts from '$lib/components/Shortcuts.svelte';
 	import WeatherWidget from '$lib/components/WeatherWidget.svelte';
 	import { PR_RANGES, type PrRange } from '$lib/github';
+
+	const prStore = new PrStore();
 
 	let setupOpen = $state(!settings.configured);
 	let now = $state(new Date());
@@ -36,19 +39,14 @@
 
 	function changeRange(range: PrRange) {
 		settings.setPrRange(range);
-		prStore.load();
 	}
-
-	$effect(() => {
-		if (settings.configured && prStore.lastLoaded === null) prStore.load();
-	});
 </script>
 
 <svelte:head>
 	<title>New Tab</title>
 </svelte:head>
 
-<SetupModal bind:open={setupOpen} onsaved={() => prStore.load()} />
+<SetupModal bind:open={setupOpen} onsaved={invalidateGitHub} />
 
 {#snippet prGroups(groups: PrGroup[])}
 	{#each groups as group (group.key)}
@@ -130,7 +128,7 @@
 						{/each}
 					</select>
 				</h2>
-				<button class="refresh" onclick={() => prStore.load()} disabled={prStore.loading}>
+				<button class="refresh" onclick={invalidateGitHub} disabled={prStore.loading}>
 					<svg
 						width="15"
 						height="15"

@@ -1,14 +1,8 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import { settings } from '$lib/settings.svelte';
-	import {
-		fetchPullRequestDetail,
-		fetchCiStatus,
-		fetchDashboardUrl,
-		relativeTime,
-		type PullRequestDetail,
-		type CiStatus
-	} from '$lib/github';
+	import { createQuery } from '@tanstack/svelte-query';
+	import { relativeTime, type PullRequestDetail, type CiStatus } from '$lib/github';
+	import { ciStatusQuery, dashboardUrlQuery, prDetailQuery } from '$lib/queries';
 	import { marked } from 'marked';
 	import DOMPurify from 'dompurify';
 	import CiIcon from '$lib/components/CiIcon.svelte';
@@ -45,12 +39,19 @@
 	const repo = $derived(page.params.repo ?? '');
 	const number = $derived(Number(page.params.number ?? ''));
 
-	let pr = $state<PullRequestDetail | null>(null);
-	let loading = $state(true);
-	let error = $state('');
-	let ci = $state<CiStatus | null>(null);
-	let ciLoading = $state(false);
-	let dashboardUrl = $state<string | null>(null);
+	const detail = createQuery(() => prDetailQuery(owner, repo, number));
+	const pr = $derived(detail.data ?? null);
+
+	// Waits for the head SHA from the detail query.
+	const ciQuery = createQuery(() => ({
+		...ciStatusQuery(`${owner}/${repo}`, pr?.headSha ?? ''),
+		enabled: pr !== null
+	}));
+	const ci = $derived(ciQuery.data ?? null);
+
+	// The preview deployment comment is absent on most PRs; then the button stays hidden.
+	const dashboard = createQuery(() => dashboardUrlQuery(`${owner}/${repo}`, number));
+	const dashboardUrl = $derived(dashboard.data ?? null);
 
 	function statusLabel(pr: PullRequestDetail): string {
 		if (pr.merged) return 'Merged';
@@ -83,50 +84,6 @@
 		if (conclusion === 'success' || conclusion === 'neutral' || conclusion === 'skipped') return 'success';
 		return 'failure';
 	}
-
-	async function load() {
-		loading = true;
-		error = '';
-		ci = null;
-		dashboardUrl = null;
-		try {
-			pr = await fetchPullRequestDetail(owner, repo, number, settings.current.token);
-			loadCi();
-			loadDashboardUrl();
-		} catch (e) {
-			error = e instanceof Error ? e.message : 'Failed to load pull request.';
-		} finally {
-			loading = false;
-		}
-	}
-
-	async function loadCi() {
-		if (!pr) return;
-		ciLoading = true;
-		try {
-			ci = await fetchCiStatus(owner, repo, pr.headSha, settings.current.token);
-		} catch {
-			ci = null;
-		} finally {
-			ciLoading = false;
-		}
-	}
-
-	// The preview deployment comment is absent on most PRs; then the button stays hidden.
-	async function loadDashboardUrl() {
-		try {
-			dashboardUrl = await fetchDashboardUrl(owner, repo, number, settings.current.token);
-		} catch {
-			dashboardUrl = null;
-		}
-	}
-
-	$effect(() => {
-		owner;
-		repo;
-		number;
-		load();
-	});
 </script>
 
 <svelte:head>
@@ -141,10 +98,10 @@
 		Back
 	</a>
 
-	{#if loading}
+	{#if detail.isPending}
 		<div class="notice">Loading pull request…</div>
-	{:else if error}
-		<div class="notice error">{error}</div>
+	{:else if detail.isError}
+		<div class="notice error">{detail.error.message}</div>
 	{:else if pr}
 		<article class="pr-detail">
 			<header>
@@ -191,7 +148,7 @@
 			{/if}
 
 			<div class="ci-section">
-				{#if ciLoading}
+				{#if ciQuery.isLoading}
 					<div class="ci-summary ci-loading">Loading CI status…</div>
 				{:else if ci && ci.state !== 'none'}
 					<div class="ci-summary ci-{ci.state}">
