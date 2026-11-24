@@ -1,5 +1,6 @@
 import { loadSettings, saveSettings, type Settings, type Shortcut } from './settings';
 import type { PrRange } from './github';
+import type { NotificationKind } from './notifications';
 
 class SettingsStore {
 	current = $state<Settings>(loadSettings());
@@ -36,6 +37,14 @@ class SettingsStore {
 
 	setPrRange(range: PrRange) {
 		this.current.prRange = range;
+		this.save();
+	}
+
+	toggleNotificationKind(kind: NotificationKind) {
+		const hidden = this.current.hiddenNotificationKinds;
+		this.current.hiddenNotificationKinds = hidden.includes(kind)
+			? hidden.filter((k) => k !== kind)
+			: [...hidden, kind];
 		this.save();
 	}
 }

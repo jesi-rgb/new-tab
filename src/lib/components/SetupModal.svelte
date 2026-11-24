@@ -68,11 +68,15 @@
 					<input
 						type="password"
 						bind:value={token}
-						placeholder="github_pat_..."
+						placeholder="ghp_... or github_pat_..."
 						autocomplete="off"
 						spellcheck="false"
 					/>
-					<span class="hint">A token can show private pull requests. It stays in this browser.</span>
+					<span class="hint">
+						A token can show private pull requests. Notifications need a classic token
+						(<code>ghp_</code>) with the <code>repo</code> and <code>notifications</code> scopes. It stays
+						in this browser.
+					</span>
 				</label>
 
 				<label class="field">

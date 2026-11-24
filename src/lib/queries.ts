@@ -11,6 +11,7 @@ import {
 	fetchPullRequests,
 	fetchStamped
 } from './github';
+import { fetchNotifications, fetchThreadActivity, type Thread } from './notifications';
 import { fetchWeather, searchLocation } from './weather';
 import { settings } from './settings.svelte';
 
@@ -136,6 +137,29 @@ export function prCommentsQuery(repo: string, number: number, updatedAt: string)
 	return queryOptions({
 		queryKey: [GITHUB, 'comments', repo, number, updatedAt],
 		queryFn: () => fetchPullRequestComments(owner, name, number, token)
+	});
+}
+
+// Notifications need a token. GitHub asks for no more than one poll a minute
+// (`X-Poll-Interval: 60`).
+export function notificationsQuery() {
+	const { token, repos } = settings.current;
+	return queryOptions({
+		queryKey: [GITHUB, 'notifications', [...repos]],
+		queryFn: () => fetchNotifications(repos, token),
+		enabled: token.length > 0,
+		refetchInterval: MINUTE
+	});
+}
+
+// Keyed by the thread's read and update times, which move on new activity or a read.
+// Not polled: the subject's state (merged, review still requested) revalidates on
+// focus once a minute old, like other queries.
+export function threadActivityQuery(thread: Thread) {
+	const { username, token } = settings.current;
+	return queryOptions({
+		queryKey: [GITHUB, 'thread-activity', thread.id, thread.lastReadAt, thread.updatedAt],
+		queryFn: () => fetchThreadActivity(thread, username, token)
 	});
 }
 

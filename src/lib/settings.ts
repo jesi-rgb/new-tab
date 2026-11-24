@@ -1,5 +1,6 @@
 import { browser } from '$app/environment';
 import { PR_RANGES, type PrRange } from './github';
+import { NOTIFICATION_KINDS, type NotificationKind } from './notifications';
 
 export type Shortcut = {
 	id: string;
@@ -13,6 +14,8 @@ export type Settings = {
 	repos: string[];
 	shortcuts: Shortcut[];
 	prRange: PrRange;
+	/** Inbox categories filtered out of the notifications menu. */
+	hiddenNotificationKinds: NotificationKind[];
 	weather: {
 		enabled: boolean;
 		latitude: number | null;
@@ -31,6 +34,8 @@ export const defaultSettings: Settings = {
 		{ id: crypto.randomUUID(), label: 'GitHub', url: 'https://github.com' }
 	],
 	prRange: '7d',
+	// Merged/closed threads and activity that is neither a review nor a comment.
+	hiddenNotificationKinds: ['update'],
 	weather: {
 		enabled: true,
 		latitude: null,
@@ -52,6 +57,9 @@ export function loadSettings(): Settings {
 				parsed.prRange && Object.hasOwn(PR_RANGES, parsed.prRange)
 					? parsed.prRange
 					: defaultSettings.prRange,
+			hiddenNotificationKinds: Array.isArray(parsed.hiddenNotificationKinds)
+				? parsed.hiddenNotificationKinds.filter((k) => Object.hasOwn(NOTIFICATION_KINDS, k))
+				: [...defaultSettings.hiddenNotificationKinds],
 			weather: { ...defaultSettings.weather, ...(parsed.weather ?? {}) }
 		};
 	} catch {

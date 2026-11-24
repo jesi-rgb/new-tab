@@ -72,7 +72,7 @@ type SearchResponse = {
 // browser cache for up to a minute, hiding updates from polls and Refresh. `no-cache`
 // revalidates by ETag instead; an unchanged resource costs a 304, which doesn't count
 // against the token's rate limit.
-const REVALIDATE: RequestInit = { cache: 'no-cache' };
+export const REVALIDATE: RequestInit = { cache: 'no-cache' };
 
 function repoFromUrl(repositoryUrl: string): string {
 	// https://api.github.com/repos/owner/name -> owner/name
@@ -556,7 +556,7 @@ export function parseDashboardUrl(body: string): string | null {
 	return body.match(SIGNIN_URL)?.[0] ?? null;
 }
 
-function githubHeaders(token: string): Record<string, string> {
+export function githubHeaders(token: string): Record<string, string> {
 	const headers: Record<string, string> = {
 		Accept: 'application/vnd.github+json',
 		'X-GitHub-Api-Version': '2022-11-28'
