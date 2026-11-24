@@ -9,7 +9,9 @@
 		GlobeCheck,
 		MessagesCircle,
 	} from "@lucide/svelte";
+	import { page } from "$app/state";
 	import {
+		prPath,
 		relativeTime,
 		type PullRequest,
 		type CiStatus,
@@ -98,13 +100,14 @@
 		return "";
 	}
 
-	const detailHref = $derived(`/pr/${pr.repo}/${pr.number}`);
+	const detailHref = $derived(prPath(pr));
+	const active = $derived(page.url.pathname === detailHref);
 
 	// Mergeable on our terms: stamped by a teammate's review and every check green.
 	const mergeable = $derived(stamped && ci?.state === "success");
 </script>
 
-<li class="pr">
+<li class="pr" class:active>
 	<div class="row">
 		<div class="main">
 			<span class="pr-icon" style:color={statusColor(pr)} aria-hidden="true">
@@ -132,6 +135,7 @@
 					>
 						{repoName(pr.repo)}
 					</span>
+					<span class="pr-number">#{pr.number}</span>
 					{#if stack}
 						<span
 							class="indicator stack-pos"
@@ -170,17 +174,20 @@
 					{/if}
 				</span>
 				<span class="title-row">
-					<a href={detailHref} class="title">{pr.title}</a>
+					<a
+						href={detailHref}
+						class="title"
+						aria-current={active ? "page" : undefined}
+						data-sveltekit-noscroll>{pr.title}</a
+					>
 				</span>
-				<span class="sub">
-					<span class="sub-sep pr-number">#{pr.number}</span>
-					<span>·</span>
-					{#if branch}
+				{#if branch}
+					<span class="sub">
 						<button
 							type="button"
-							class="sub-sep branch"
+							class="branch"
 							class:copied={copied === "branch"}
-							title="Copy branch name"
+							title="Copy branch name: {branch}"
 							onclick={() => copy(branch, "branch")}
 						>
 							{#if copied === "branch"}
@@ -188,10 +195,10 @@
 							{:else}
 								<GitBranch size={12} />
 							{/if}
-							{branch}
+							<span class="branch-name">{branch}</span>
 						</button>
-					{/if}
-				</span>
+					</span>
+				{/if}
 				{#if pr.labels.length > 0}
 					<span class="labels">
 						{#each pr.labels.slice(0, 4) as label (label)}
@@ -260,6 +267,11 @@
 
 	.row:hover {
 		background: var(--surface-hover);
+	}
+
+	.active .row {
+		background: var(--surface-hover);
+		box-shadow: inset 3px 0 0 var(--text);
 	}
 
 	/* Positioning context for the title's stretched link (see .title::after). */
@@ -363,11 +375,11 @@
 		color: var(--text-muted);
 	}
 
+	/* Branch row: a single line, the name truncates (see .branch-name). */
 	.sub {
 		display: flex;
 		align-items: center;
-		flex-wrap: wrap;
-		gap: 0.3rem;
+		min-width: 0;
 		font-size: 0.88rem;
 		color: var(--text-muted);
 	}
@@ -382,13 +394,13 @@
 		border: 1px solid var(--border-strong);
 	}
 
-	.sub-sep {
-		white-space: nowrap;
-	}
-
+	/* Matches .stack-pos so the meta row reads as one strip of small facts. */
 	.pr-number {
-		font-family: "SF Mono", monospace;
-		font-weight: 600;
+		flex-shrink: 0;
+		font-family: var(--font-mono);
+		font-size: 0.72rem;
+		font-weight: 700;
+		color: var(--text-muted);
 	}
 
 	/* Sits above the stretched title link so clicks copy instead of navigating. */
@@ -396,6 +408,7 @@
 		position: relative;
 		z-index: 1;
 		display: inline-flex;
+		min-width: 0;
 		align-items: center;
 		gap: 0.25rem;
 		font: inherit;
@@ -409,6 +422,18 @@
 		transition:
 			background 0.12s,
 			color 0.12s;
+	}
+
+	/* The SVG icon stays put; only the name shrinks to an ellipsis. */
+	.branch :global(svg) {
+		flex-shrink: 0;
+	}
+
+	.branch-name {
+		white-space: nowrap;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 
 	.branch:hover {
@@ -445,7 +470,7 @@
 		display: grid;
 		place-items: center;
 		/* Fixed width = height of a one-line row, so buttons line up across rows;
-		   taller rows (wrapped branch, labels) only stretch them vertically. */
+		   taller rows (labels) only stretch them vertically. */
 		width: 6.1875rem;
 		padding: 0;
 		text-decoration: none;

@@ -36,7 +36,9 @@ export const persistOptions = {
 		storage: browser ? localStorage : undefined,
 		key: 'new-tab:query-cache'
 	}),
-	maxAge: DAY
+	maxAge: DAY,
+	// Bump when a persisted query's data shape changes, so stale shapes are discarded.
+	buster: '4'
 };
 
 // Every GitHub query lives under this prefix. The token is read at fetch time and is

@@ -1,5 +1,7 @@
 <script lang="ts">
+	import { Plus, X } from '@lucide/svelte';
 	import { settings } from '$lib/settings.svelte';
+	import { dismissable } from '$lib/dismiss';
 
 	let adding = $state(false);
 	let label = $state('');
@@ -11,13 +13,17 @@
 		return trimmed;
 	}
 
+	function close() {
+		adding = false;
+		label = '';
+		url = '';
+	}
+
 	function add(event: SubmitEvent) {
 		event.preventDefault();
 		if (!label.trim() || !url.trim()) return;
 		settings.addShortcut(label.trim(), normalizeUrl(url));
-		label = '';
-		url = '';
-		adding = false;
+		close();
 	}
 
 	function faviconFor(url: string): string {
@@ -30,109 +36,195 @@
 	}
 </script>
 
-<section class="shortcuts">
-	<header>
-		<h2>Shortcuts</h2>
-		<button class="add-btn" onclick={() => (adding = !adding)}>
-			<span class="plus">+</span> Add
-		</button>
-	</header>
-
-	{#if adding}
-		<form class="add-form" onsubmit={add}>
-			<input type="text" placeholder="Name" bind:value={label} required />
-			<input type="text" placeholder="example.com" bind:value={url} required />
-			<div class="form-actions">
-				<button type="button" class="ghost" onclick={() => (adding = false)}>Cancel</button>
-				<button type="submit" class="solid">Save</button>
-			</div>
-		</form>
-	{/if}
-
+<nav class="shortcuts" aria-label="Shortcuts">
 	<ul>
 		{#each settings.current.shortcuts as sc (sc.id)}
 			<li>
-				<a href={sc.url} class="shortcut">
-					<img src={faviconFor(sc.url)} alt="" width="24" height="24" loading="lazy" />
+				<a href={sc.url} class="shortcut" title={sc.url}>
+					<img src={faviconFor(sc.url)} alt="" width="16" height="16" loading="lazy" />
 					<span>{sc.label}</span>
 				</a>
 				<button
 					class="remove"
 					title="Remove"
 					aria-label="Remove {sc.label}"
-					onclick={() => settings.removeShortcut(sc.id)}>×</button
+					onclick={() => settings.removeShortcut(sc.id)}
 				>
+					<X size={10} strokeWidth={3} />
+				</button>
 			</li>
 		{/each}
-		{#if settings.current.shortcuts.length === 0}
-			<li class="empty">No shortcuts yet.</li>
-		{/if}
+		<li class="add" {@attach dismissable(() => adding, close)}>
+			<button
+				class="add-btn"
+				title="Add shortcut"
+				aria-label="Add shortcut"
+				aria-expanded={adding}
+				onclick={() => (adding ? close() : (adding = true))}
+			>
+				<Plus size={15} />
+				{#if settings.current.shortcuts.length === 0}<span>Add shortcut</span>{/if}
+			</button>
+
+			{#if adding}
+				<form class="popover" onsubmit={add}>
+					<input
+						type="text"
+						placeholder="Name"
+						aria-label="Name"
+						bind:value={label}
+						required
+						{@attach (node) => node.focus()}
+					/>
+					<input type="text" placeholder="example.com" aria-label="URL" bind:value={url} required />
+					<div class="form-actions">
+						<button type="button" class="ghost" onclick={close}>Cancel</button>
+						<button type="submit" class="solid">Save</button>
+					</div>
+				</form>
+			{/if}
+		</li>
 	</ul>
-</section>
+</nav>
 
 <style>
 	.shortcuts {
-		width: 100%;
+		min-width: 0;
 	}
 
-	header {
-		display: flex;
-		justify-content: space-between;
-		align-items: center;
-		margin-bottom: 1rem;
-	}
-
-	h2 {
+	ul {
+		list-style: none;
 		margin: 0;
-		font-size: 1.5rem;
-		letter-spacing: -0.02em;
+		padding: 0;
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.25rem;
+	}
+
+	li {
+		position: relative;
+	}
+
+	.shortcut {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.45rem;
+		height: 2.25rem;
+		padding: 0 0.7rem;
+		border-radius: 10px;
+		text-decoration: none;
+		font-size: 0.9rem;
+		font-weight: 500;
+		white-space: nowrap;
+		transition:
+			background 0.15s,
+			transform 120ms ease-out;
+	}
+
+	.shortcut:hover {
+		background: var(--surface-hover);
+	}
+
+	.shortcut:active {
+		transform: scale(0.97);
+	}
+
+	.shortcut img {
+		border-radius: 4px;
+		flex-shrink: 0;
+	}
+
+	.remove {
+		position: absolute;
+		top: -0.2rem;
+		right: -0.2rem;
+		display: grid;
+		place-items: center;
+		width: 1.05rem;
+		height: 1.05rem;
+		padding: 0;
+		border-radius: 50%;
+		border: 1px solid var(--border-strong);
+		background: var(--surface);
+		color: var(--text-muted);
+		opacity: 0;
+		transition: opacity 0.15s;
+	}
+
+	li:hover .remove,
+	.remove:focus-visible {
+		opacity: 1;
+	}
+
+	.remove:hover {
+		color: var(--text);
 	}
 
 	.add-btn {
 		display: inline-flex;
 		align-items: center;
 		gap: 0.35rem;
-		background: var(--surface);
-		border: 1px solid var(--border-strong);
+		height: 2.25rem;
+		min-width: 2.25rem;
+		justify-content: center;
+		padding: 0 0.55rem;
+		background: none;
+		border: 1px dashed var(--border-strong);
 		border-radius: 10px;
-		padding: 0.45rem 0.8rem;
-		font-size: 0.9rem;
-		font-weight: 500;
-		color: var(--text);
-		box-shadow: var(--shadow);
+		font-size: 0.85rem;
+		color: var(--text-muted);
+		transition:
+			background 0.15s,
+			color 0.15s,
+			transform 120ms ease-out;
 	}
 
-	.add-btn:hover {
+	.add-btn:hover,
+	.add-btn[aria-expanded='true'] {
+		color: var(--text);
 		background: var(--surface-hover);
 	}
 
-	.plus {
-		font-size: 1.1rem;
-		line-height: 1;
+	.add-btn:active {
+		transform: scale(0.97);
 	}
 
-	.add-form {
+	.popover {
+		position: absolute;
+		top: calc(100% + 0.5rem);
+		left: 0;
+		z-index: 10;
+		width: 16rem;
 		display: flex;
 		flex-direction: column;
-		gap: 0.6rem;
+		gap: 0.5rem;
 		background: var(--surface);
 		border: 1px solid var(--border);
-		border-radius: var(--radius);
-		padding: 1rem;
-		margin-bottom: 0.75rem;
-		box-shadow: var(--shadow);
+		border-radius: var(--radius-sm);
+		padding: 0.75rem;
+		box-shadow: var(--shadow-lg);
+		transform-origin: top left;
+		transition:
+			opacity 150ms ease-out,
+			transform 150ms cubic-bezier(0.23, 1, 0.32, 1);
+
+		@starting-style {
+			opacity: 0;
+			transform: translateY(-4px) scale(0.98);
+		}
 	}
 
-	.add-form input {
+	.popover input {
 		border: 1px solid transparent;
 		background: var(--surface-hover);
 		border-radius: 10px;
-		padding: 0.6rem 0.75rem;
+		padding: 0.55rem 0.75rem;
 		font-size: 0.9rem;
 		color: var(--text);
 	}
 
-	.add-form input:focus {
+	.popover input:focus {
 		outline: none;
 		border-color: var(--accent);
 	}
@@ -146,7 +238,7 @@
 	.ghost,
 	.solid {
 		border-radius: 9px;
-		padding: 0.45rem 0.9rem;
+		padding: 0.4rem 0.85rem;
 		font-size: 0.85rem;
 		font-weight: 500;
 		border: 1px solid var(--border-strong);
@@ -160,70 +252,9 @@
 		border-color: var(--text);
 	}
 
-	ul {
-		list-style: none;
-		margin: 0;
-		padding: 0;
-		display: flex;
-		flex-direction: column;
-		gap: 0.6rem;
-	}
-
-	li {
-		position: relative;
-	}
-
-	.shortcut {
-		display: flex;
-		align-items: center;
-		gap: 0.9rem;
-		text-decoration: none;
-		background: var(--surface);
-		border: 1px solid var(--border);
-		border-radius: var(--radius);
-		padding: 1rem 1.1rem;
-		font-size: 1.05rem;
-		font-weight: 500;
-		box-shadow: var(--shadow);
-		transition: background 0.15s;
-	}
-
-	.shortcut:hover {
-		background: var(--surface-hover);
-	}
-
-	.shortcut img {
-		border-radius: 6px;
-		flex-shrink: 0;
-	}
-
-	.remove {
-		position: absolute;
-		top: 50%;
-		right: 0.85rem;
-		transform: translateY(-50%);
-		background: var(--surface-hover);
-		border: none;
-		color: var(--text-muted);
-		width: 1.6rem;
-		height: 1.6rem;
-		border-radius: 50%;
-		font-size: 1.1rem;
-		line-height: 1;
-		opacity: 0;
-		transition: opacity 0.15s;
-	}
-
-	li:hover .remove {
-		opacity: 1;
-	}
-
-	.remove:hover {
-		color: var(--text);
-	}
-
-	.empty {
-		color: var(--text-muted);
-		font-size: 0.9rem;
+	@media (prefers-reduced-motion: reduce) {
+		.popover {
+			transition-property: opacity;
+		}
 	}
 </style>

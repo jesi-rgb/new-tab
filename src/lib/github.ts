@@ -13,6 +13,11 @@ export type PullRequest = {
 	reviewRequested: boolean;
 };
 
+/** In-app route of a PR's detail pane. */
+export function prPath(pr: Pick<PullRequest, 'repo' | 'number'>): string {
+	return `/pr/${pr.repo}/${pr.number}`;
+}
+
 export type CheckConclusion =
 	| 'success'
 	| 'failure'
@@ -182,7 +187,8 @@ export function computeStats(prs: PullRequest[]): PullRequestStats {
 }
 
 export type PullRequestDetail = PullRequest & {
-	body: string | null;
+	/** GitHub-rendered HTML; private attachment images carry signed URLs that expire after ~5 minutes. */
+	bodyHtml: string | null;
 	author: string;
 	authorAvatar: string;
 	baseRef: string;
@@ -204,7 +210,7 @@ type PullDetailResponse = {
 	state: 'open' | 'closed';
 	draft: boolean;
 	merged: boolean;
-	body: string | null;
+	body_html?: string;
 	user: { login: string; avatar_url: string };
 	base: { ref: string };
 	head: { ref: string; sha: string };
@@ -229,8 +235,11 @@ export async function fetchPullRequestDetail(
 ): Promise<PullRequestDetail> {
 	const url = `https://api.github.com/repos/${owner}/${repo}/pulls/${number}`;
 
+	// The html media type returns `body_html`, where `github.com/user-attachments` images are
+	// rewritten to signed `private-user-images.githubusercontent.com` URLs. The raw markdown URLs
+	// need a github.com session cookie, which cross-site <img> requests never send.
 	const headers: Record<string, string> = {
-		Accept: 'application/vnd.github+json',
+		Accept: 'application/vnd.github.html+json',
 		'X-GitHub-Api-Version': '2022-11-28'
 	};
 	if (token) headers.Authorization = `Bearer ${token}`;
@@ -260,7 +269,7 @@ export async function fetchPullRequestDetail(
 		labels: item.labels.map((l) => l.name),
 		pullUrl: null,
 		reviewRequested: false,
-		body: item.body,
+		bodyHtml: item.body_html || null,
 		author: item.user.login,
 		authorAvatar: item.user.avatar_url,
 		baseRef: item.base.ref,

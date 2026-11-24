@@ -3,11 +3,9 @@
 	import { createQuery } from '@tanstack/svelte-query';
 	import { relativeTime, type PullRequestDetail, type CiStatus } from '$lib/github';
 	import { ciStatusQuery, dashboardUrlQuery, prDetailQuery } from '$lib/queries';
-	import { marked } from 'marked';
 	import DOMPurify from 'dompurify';
 	import CiIcon from '$lib/components/CiIcon.svelte';
-
-	marked.setOptions({ breaks: true, gfm: true });
+	import ImageLightbox from '$lib/components/ImageLightbox.svelte';
 
 	function resolveRelativeUrl(url: string, owner: string, repo: string, ref: string): string {
 		if (/^([a-z][a-z\d+.-]*:|#|\/\/)/i.test(url)) return url;
@@ -19,8 +17,7 @@
 		}
 	}
 
-	function renderMarkdown(body: string, owner: string, repo: string, ref: string): string {
-		const html = marked.parse(body, { async: false }) as string;
+	function renderBody(html: string, owner: string, repo: string, ref: string): string {
 		const clean = DOMPurify.sanitize(html);
 		const container = document.createElement('div');
 		container.innerHTML = clean;
@@ -34,6 +31,39 @@
 		});
 		return container.innerHTML;
 	}
+
+	let lightbox = $state<{ src: string; alt: string } | null>(null);
+	let opener: HTMLElement | null = null;
+
+	// Body images open in the lightbox instead of a new tab. GitHub wraps each image in a
+	// link to itself (or, for proxied images, to `data-canonical-src`); images linking
+	// elsewhere, like CI badges, keep following their link. Modified clicks still open tabs.
+	function openImage(e: MouseEvent) {
+		if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+		const target = e.target as Element;
+		const link = target.closest('a');
+		const img = target.closest('img') ?? link?.querySelector('img');
+		if (!img) return;
+		if (link && link.href !== img.src && link.href !== img.dataset.canonicalSrc) return;
+		e.preventDefault();
+		opener = link ?? null;
+		lightbox = { src: img.currentSrc || img.src, alt: img.alt };
+	}
+
+	function closeImage() {
+		lightbox = null;
+		opener?.focus();
+		opener = null;
+	}
+
+	// Switching PRs (j/k) while the lightbox is open drops it with the old body.
+	$effect(() => {
+		void page.url.pathname;
+		return () => {
+			lightbox = null;
+			opener = null;
+		};
+	});
 
 	const owner = $derived(page.params.owner ?? '');
 	const repo = $derived(page.params.repo ?? '');
@@ -90,14 +120,7 @@
 	<title>{pr ? `${pr.title} · ${pr.repo}` : 'Pull request'}</title>
 </svelte:head>
 
-<main>
-	<a href="/" class="back">
-		<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
-			<path d="M10 3.5 5.5 8l4.5 4.5" stroke-linecap="round" stroke-linejoin="round" />
-		</svg>
-		Back
-	</a>
-
+<div class="pane">
 	{#if detail.isPending}
 		<div class="notice">Loading pull request…</div>
 	{:else if detail.isError}
@@ -109,15 +132,16 @@
 					{statusLabel(pr)}
 				</span>
 				<h1>{pr.title}</h1>
-				<p class="meta">
-					<img class="avatar" src={pr.authorAvatar} alt={pr.author} width="20" height="20" />
-					<span>
-						<strong>{pr.author}</strong> wants to merge into
-						<code>{pr.baseRef}</code> from <code>{pr.headRef}</code>
-					</span>
+				<p class="branches">
+					<code>{pr.baseRef}</code>
+					<span class="arrow" aria-label="from">←</span>
+					<code>{pr.headRef}</code>
 				</p>
-				<p class="sub">
-					{pr.repo} #{pr.number} · Updated {relativeTime(pr.updatedAt)}
+				<p class="meta">
+					<img class="avatar" src={pr.authorAvatar} alt="" width="20" height="20" />
+					<strong>{pr.author}</strong>
+					<span aria-hidden="true">·</span>
+					<time datetime={pr.updatedAt}>updated {relativeTime(pr.updatedAt)}</time>
 				</p>
 			</header>
 
@@ -201,41 +225,28 @@
 				</div>
 			</div>
 
-			{#if pr.body}
-				<div class="body markdown-body">
-					{@html renderMarkdown(pr.body, owner, repo, pr.baseRef)}
+			{#if pr.bodyHtml}
+				<!-- Delegated: the focusable targets are the links inside, and Enter on them fires click. -->
+				<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+				<div class="body markdown-body" onclick={openImage}>
+					{@html renderBody(pr.bodyHtml, owner, repo, pr.baseRef)}
 				</div>
 			{/if}
 		</article>
 	{/if}
-</main>
+</div>
+
+{#if lightbox}
+	<ImageLightbox src={lightbox.src} alt={lightbox.alt} onclose={closeImage} />
+{/if}
 
 <style>
-	main {
-		max-width: 780px;
-		margin: 0 auto;
-		padding: 2rem 2.5rem 4rem;
-	}
-
-	.back {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.35rem;
-		color: var(--text-muted);
-		text-decoration: none;
-		font-size: 0.92rem;
-		margin-bottom: 1.5rem;
-	}
-
-	.back:hover {
-		color: var(--text);
-	}
-
 	.notice {
 		background: var(--surface);
 		border: 1px solid var(--border);
 		border-radius: var(--radius);
-		padding: 2rem;
+		/* Extra top room clears the pane's floating prev/next/close toolbar. */
+		padding: 3.75rem 2rem 2rem;
 		text-align: center;
 		color: var(--text-muted);
 		box-shadow: var(--shadow);
@@ -273,30 +284,48 @@
 		letter-spacing: -0.02em;
 	}
 
-	.meta {
+	.branches {
 		display: flex;
 		align-items: center;
-		gap: 0.5rem;
-		margin: 0 0 0.35rem;
-		color: var(--text-muted);
-		font-size: 0.92rem;
+		gap: 0.4rem;
+		margin: 0 0 0.6rem;
+		overflow-x: auto;
+		scrollbar-width: thin;
 	}
 
-	.meta code {
+	.branches > * {
+		flex-shrink: 0;
+	}
+
+	.branches code {
+		white-space: nowrap;
 		background: var(--surface-hover);
-		padding: 0.1rem 0.4rem;
+		color: var(--text-muted);
+		padding: 0.15rem 0.45rem;
 		border-radius: 4px;
 		font-size: 0.85rem;
 	}
 
-	.avatar {
-		border-radius: 999px;
+	.arrow {
+		color: var(--text-subtle, var(--text-muted));
 	}
 
-	.sub {
+	.meta {
+		display: flex;
+		align-items: center;
+		gap: 0.4rem;
 		margin: 0;
-		color: var(--text-subtle, var(--text-muted));
+		color: var(--text-muted);
 		font-size: 0.88rem;
+	}
+
+	.meta strong {
+		color: var(--text);
+		font-weight: 600;
+	}
+
+	.avatar {
+		border-radius: 999px;
 	}
 
 	.labels {
@@ -515,8 +544,6 @@
 		border-radius: 4px;
 		padding: 0.15em 0.35em;
 		font-size: 0.88em;
-		font-family:
-			ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
 	}
 
 	.markdown-body :global(pre) {
@@ -542,6 +569,7 @@
 	.markdown-body :global(img) {
 		max-width: 100%;
 		border-radius: 6px;
+		cursor: zoom-in;
 	}
 
 	.markdown-body :global(table) {
@@ -612,8 +640,8 @@
 	}
 
 	@media (max-width: 700px) {
-		main {
-			padding: 1.5rem 1.25rem 3rem;
+		.pr-detail {
+			padding: 1.5rem 1.25rem;
 		}
 
 		.stats {

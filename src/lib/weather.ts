@@ -6,6 +6,19 @@ export type Weather = {
 	isDay: boolean;
 	high: number;
 	low: number;
+	/** Today's temperature per local hour, 00:00 through 23:00. */
+	hourly: number[];
+	/** Local time at the location as a fractional hour (11:15 -> 11.25). */
+	nowHour: number;
+	rain: {
+		/** Today's highest hourly chance of precipitation, 0-100. */
+		chance: number;
+		/** Today's total precipitation in mm. */
+		total: number;
+		/** Per local hour, 00:00 through 23:00. */
+		hourlyChance: number[];
+		hourlyAmount: number[];
+	};
 };
 
 export type GeoResult = {
@@ -75,7 +88,8 @@ export async function fetchWeather(latitude: number, longitude: number): Promise
 		latitude: String(latitude),
 		longitude: String(longitude),
 		current: 'temperature_2m,apparent_temperature,is_day,weather_code',
-		daily: 'temperature_2m_max,temperature_2m_min',
+		hourly: 'temperature_2m,precipitation_probability,precipitation',
+		daily: 'temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum',
 		timezone: 'auto',
 		forecast_days: '1'
 	});
@@ -84,15 +98,29 @@ export async function fetchWeather(latitude: number, longitude: number): Promise
 	if (!res.ok) throw new Error('Weather fetch failed.');
 	const data = (await res.json()) as {
 		current: {
+			time: string;
 			temperature_2m: number;
 			apparent_temperature: number;
 			is_day: number;
 			weather_code: number;
 		};
-		daily: { temperature_2m_max: number[]; temperature_2m_min: number[] };
+		// Precipitation fields are null where the model has no data.
+		hourly: {
+			temperature_2m: number[];
+			precipitation_probability: (number | null)[];
+			precipitation: (number | null)[];
+		};
+		daily: {
+			temperature_2m_max: number[];
+			temperature_2m_min: number[];
+			precipitation_probability_max: (number | null)[];
+			precipitation_sum: (number | null)[];
+		};
 	};
 
 	const code = data.current.weather_code;
+	// `current.time` is location-local ISO without offset, e.g. "2026-11-24T11:15".
+	const [hh, mm] = data.current.time.slice(11, 16).split(':').map(Number);
 	return {
 		temperature: Math.round(data.current.temperature_2m),
 		apparentTemperature: Math.round(data.current.apparent_temperature),
@@ -100,6 +128,14 @@ export async function fetchWeather(latitude: number, longitude: number): Promise
 		description: WEATHER_CODES[code] ?? 'Unknown',
 		isDay: data.current.is_day === 1,
 		high: Math.round(data.daily.temperature_2m_max[0]),
-		low: Math.round(data.daily.temperature_2m_min[0])
+		low: Math.round(data.daily.temperature_2m_min[0]),
+		hourly: data.hourly.temperature_2m,
+		nowHour: hh + mm / 60,
+		rain: {
+			chance: data.daily.precipitation_probability_max[0] ?? 0,
+			total: data.daily.precipitation_sum[0] ?? 0,
+			hourlyChance: data.hourly.precipitation_probability.map((v) => v ?? 0),
+			hourlyAmount: data.hourly.precipitation.map((v) => v ?? 0)
+		}
 	};
 }

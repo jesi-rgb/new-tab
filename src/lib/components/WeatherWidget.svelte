@@ -1,6 +1,10 @@
 <script lang="ts">
 	import { createQuery } from '@tanstack/svelte-query';
+	import { Droplet, MapPin } from '@lucide/svelte';
+	import Sparkline from './Sparkline.svelte';
+	import RainBars from './RainBars.svelte';
 	import { settings } from '$lib/settings.svelte';
+	import { dismissable } from '$lib/dismiss';
 	import { weatherEmoji, type GeoResult } from '$lib/weather';
 	import { locationSearchQuery, weatherQuery } from '$lib/queries';
 
@@ -8,6 +12,10 @@
 	const weather = $derived(weatherResult.data ?? null);
 	const loading = $derived(weatherResult.isLoading);
 	const error = $derived(weatherResult.error?.message ?? '');
+
+	// Below this daily chance (%), rain isn't worth the chip's space.
+	const RAIN_THRESHOLD = 30;
+	const rain = $derived(weather && weather.rain.chance >= RAIN_THRESHOLD ? weather.rain : null);
 
 	let editing = $state(false);
 	let query = $state('');
@@ -29,12 +37,15 @@
 		searchTimer = setTimeout(() => (searchTerm = term), 300);
 	}
 
-	function pick(r: GeoResult) {
-		const place = [r.name, r.admin1, r.country].filter(Boolean).join(', ');
-		settings.setWeather(true, r.latitude, r.longitude, place);
+	function close() {
 		editing = false;
 		query = '';
 		searchTerm = '';
+	}
+
+	function pick(r: GeoResult) {
+		settings.setWeather(true, r.latitude, r.longitude, locationLabel(r));
+		close();
 	}
 
 	function locationLabel(r: GeoResult) {
@@ -42,20 +53,50 @@
 	}
 </script>
 
-<div class="weather">
-	{#if editing || settings.current.weather.latitude === null}
-		<div class="editor">
-			<div class="editor-head">
-				<span class="section-label">Weather</span>
-				{#if settings.current.weather.latitude !== null}
-					<button class="text-btn" onclick={() => (editing = false)}>Cancel</button>
-				{/if}
-			</div>
+<div class="weather" {@attach dismissable(() => editing, close)}>
+	<button
+		class="chip"
+		onclick={() => (editing ? close() : (editing = true))}
+		title={settings.current.weather.latitude === null ? 'Set weather location' : 'Change weather location'}
+		aria-expanded={editing}
+	>
+		{#if settings.current.weather.latitude === null}
+			<MapPin size={15} />
+			<span class="muted">Set location</span>
+		{:else if loading}
+			<span class="muted">Loading weather…</span>
+		{:else if error}
+			<span class="muted error">{error}</span>
+		{:else if weather}
+			<span class="emoji">{weatherEmoji(weather.code, weather.isDay)}</span>
+			<span class="temp">{weather.temperature}°</span>
+			<Sparkline values={weather.hourly} marker={weather.nowHour} />
+			<span class="range">H:{weather.high}° L:{weather.low}°</span>
+			{#if rain}
+				<span class="rain" title="{rain.chance}% chance of rain · {rain.total.toFixed(1)} mm today">
+					<RainBars chance={rain.hourlyChance} amount={rain.hourlyAmount} nowHour={weather.nowHour} />
+					<span class="rain-chance">
+						<Droplet size={12} fill="currentColor" strokeWidth={0} />{rain.chance}%
+					</span>
+				</span>
+			{/if}
+		{/if}
+	</button>
+
+	{#if editing}
+		<div class="popover">
+			{#if weather && settings.current.weather.latitude !== null}
+				<p class="summary">
+					{weather.description} · feels like {weather.apparentTemperature}°
+				</p>
+			{/if}
 			<input
 				type="text"
 				placeholder="Search a city…"
+				aria-label="Weather location"
 				bind:value={query}
 				oninput={onQueryInput}
+				{@attach (node) => node.focus()}
 			/>
 			{#if searching}
 				<p class="muted small">Searching…</p>
@@ -69,101 +110,107 @@
 				</ul>
 			{/if}
 		</div>
-	{:else}
-		<button class="card" onclick={() => (editing = true)} title="Change location">
-			{#if loading}
-				<span class="muted">Loading weather…</span>
-			{:else if error}
-				<span class="muted">{error}</span>
-			{:else if weather}
-				<span class="emoji">{weatherEmoji(weather.code, weather.isDay)}</span>
-				<span class="info">
-					<span class="temp">{weather.temperature}°</span>
-					<span class="desc">{weather.description}</span>
-					<span class="meta">
-						{settings.current.weather.place} · H:{weather.high}° L:{weather.low}°
-					</span>
-				</span>
-			{/if}
-		</button>
 	{/if}
 </div>
 
 <style>
 	.weather {
-		width: 100%;
+		position: relative;
 	}
 
-	.card {
-		display: flex;
+	.chip {
+		display: inline-flex;
 		align-items: center;
-		gap: 1rem;
-		width: 100%;
-		text-align: left;
+		gap: 0.45rem;
+		height: 2.25rem;
+		padding: 0 0.75rem;
+		background: none;
+		border: none;
+		border-radius: 10px;
+		font-size: 0.9rem;
 		color: var(--text);
-		background: var(--surface);
-		border: 1px solid var(--border);
-		border-radius: var(--radius);
-		padding: 1rem 1.25rem;
-		box-shadow: var(--shadow);
-		transition: background 0.15s;
+		white-space: nowrap;
+		transition:
+			background 0.15s,
+			transform 120ms ease-out;
 	}
 
-	.card:hover {
+	.chip:hover,
+	.chip[aria-expanded='true'] {
 		background: var(--surface-hover);
 	}
 
+	.chip:active {
+		transform: scale(0.97);
+	}
+
 	.emoji {
-		font-size: 2.2rem;
+		font-size: 1.15rem;
 		line-height: 1;
 	}
 
-	.info {
-		display: flex;
-		flex-direction: column;
-		gap: 0.1rem;
-	}
-
 	.temp {
-		font-size: 1.5rem;
 		font-weight: 700;
-		letter-spacing: -0.02em;
+		font-variant-numeric: tabular-nums;
 	}
 
-	.desc {
-		font-size: 0.95rem;
-	}
-
-	.meta {
+	.range {
 		font-size: 0.8rem;
-		color: var(--text-muted);
+		color: var(--text-subtle);
+		font-variant-numeric: tabular-nums;
 	}
 
-	.editor {
+	.rain {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.4rem;
+		margin-left: 0.15rem;
+		padding-left: 0.6rem;
+		border-left: 1px solid var(--border);
+	}
+
+	.rain-chance {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.15rem;
+		font-size: 0.8rem;
+		font-weight: 600;
+		color: var(--rain);
+		font-variant-numeric: tabular-nums;
+	}
+
+	.error {
+		max-width: 16rem;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	.popover {
+		position: absolute;
+		top: calc(100% + 0.5rem);
+		right: 0;
+		z-index: 10;
+		width: 18rem;
 		background: var(--surface);
 		border: 1px solid var(--border);
-		border-radius: var(--radius);
-		padding: 1rem 1.25rem;
-		box-shadow: var(--shadow);
+		border-radius: var(--radius-sm);
+		padding: 0.75rem;
+		box-shadow: var(--shadow-lg);
+		transform-origin: top right;
+		transition:
+			opacity 150ms ease-out,
+			transform 150ms cubic-bezier(0.23, 1, 0.32, 1);
+
+		@starting-style {
+			opacity: 0;
+			transform: translateY(-4px) scale(0.98);
+		}
 	}
 
-	.editor-head {
-		display: flex;
-		justify-content: space-between;
-		align-items: center;
-		margin-bottom: 0.6rem;
-	}
-
-	.section-label {
-		font-weight: 600;
-		font-size: 0.9rem;
-	}
-
-	.text-btn {
-		background: none;
-		border: none;
-		color: var(--text-muted);
+	.summary {
+		margin: 0 0 0.6rem;
 		font-size: 0.85rem;
+		color: var(--text-muted);
 	}
 
 	input {
@@ -171,8 +218,8 @@
 		border: 1px solid transparent;
 		background: var(--surface-hover);
 		border-radius: 10px;
-		padding: 0.65rem 0.85rem;
-		font-size: 0.95rem;
+		padding: 0.6rem 0.8rem;
+		font-size: 0.9rem;
 		color: var(--text);
 	}
 
@@ -193,9 +240,9 @@
 		text-align: left;
 		background: none;
 		border: none;
-		padding: 0.55rem 0.5rem;
+		padding: 0.5rem;
 		border-radius: 8px;
-		font-size: 0.9rem;
+		font-size: 0.88rem;
 		color: var(--text);
 	}
 
@@ -210,5 +257,11 @@
 	.small {
 		font-size: 0.85rem;
 		margin: 0.5rem 0 0;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.popover {
+			transition-property: opacity;
+		}
 	}
 </style>
