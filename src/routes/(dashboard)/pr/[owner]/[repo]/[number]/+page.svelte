@@ -1,8 +1,9 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { createQuery } from '@tanstack/svelte-query';
-	import { relativeTime, type PullRequestDetail, type CiStatus } from '$lib/github';
-	import { ciStatusQuery, dashboardUrlQuery, prDetailQuery } from '$lib/queries';
+	import { relativeTime, type PullRequestDetail, type CiStatus, type PrCommit } from '$lib/github';
+	import { ciStatusQuery, dashboardUrlQuery, prCommitsQuery, prDetailQuery } from '$lib/queries';
+	import { ChevronRight, GitCommitHorizontal } from '@lucide/svelte';
 	import DOMPurify from 'dompurify';
 	import CiIcon from '$lib/components/CiIcon.svelte';
 	import ImageLightbox from '$lib/components/ImageLightbox.svelte';
@@ -82,6 +83,58 @@
 	// The preview deployment comment is absent on most PRs; then the button stays hidden.
 	const dashboard = createQuery(() => dashboardUrlQuery(`${owner}/${repo}`, number));
 	const dashboardUrl = $derived(dashboard.data ?? null);
+
+	// Kept across PR switches (j/k). Commits are fetched on first expand only; the
+	// count in the summary comes from the detail query.
+	let checksOpen = $state(false);
+	let commitsOpen = $state(false);
+	const commitsQuery = createQuery(() => ({
+		...prCommitsQuery(`${owner}/${repo}`, number, pr?.headSha ?? ''),
+		enabled: pr !== null && commitsOpen
+	}));
+
+	type CommitDay = { key: string; label: string; commits: PrCommit[] };
+
+	function dayKey(d: Date): string {
+		return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+	}
+
+	// Commits arrive newest first, so groups come out newest day first.
+	function groupByDay(commits: PrCommit[]): CommitDay[] {
+		const now = new Date();
+		const today = dayKey(now);
+		const yesterday = dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
+		const days: CommitDay[] = [];
+		for (const commit of commits) {
+			const d = new Date(commit.date);
+			const valid = !Number.isNaN(d.getTime());
+			const key = valid ? dayKey(d) : 'unknown';
+			const last = days.at(-1);
+			if (last?.key === key) {
+				last.commits.push(commit);
+				continue;
+			}
+			let label = 'Unknown date';
+			if (key === today) label = 'Today';
+			else if (key === yesterday) label = 'Yesterday';
+			else if (valid)
+				label = d.toLocaleDateString(undefined, {
+					weekday: 'short',
+					month: 'short',
+					day: 'numeric',
+					year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric'
+				});
+			days.push({ key, label, commits: [commit] });
+		}
+		return days;
+	}
+
+	const commitDays = $derived(commitsQuery.data ? groupByDay(commitsQuery.data) : []);
+
+	function clockTime(iso: string): string {
+		const d = new Date(iso);
+		return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+	}
 
 	function statusLabel(pr: PullRequestDetail): string {
 		if (pr.merged) return 'Merged';
@@ -171,34 +224,97 @@
 				</a>
 			{/if}
 
-			<div class="ci-section">
+			<div class="disclosures">
 				{#if ciQuery.isLoading}
-					<div class="ci-summary ci-loading">Loading CI status…</div>
+					<div class="pill pill-neutral">Loading CI status…</div>
 				{:else if ci && ci.state !== 'none'}
-					<div class="ci-summary ci-{ci.state}">
-						<CiIcon status={ci.state} size={16} strokeWidth={2.25} />
-						{ciSummaryLabel(ci)}
-					</div>
+					<details class="disclosure" bind:open={checksOpen}>
+						<summary class="pill ci-{ci.state}">
+							<span class="chevron" aria-hidden="true"><ChevronRight size={14} strokeWidth={2.5} /></span>
+							<CiIcon status={ci.state} size={16} strokeWidth={2.25} />
+							{ciSummaryLabel(ci)}
+							<span class="pill-count">{ci.checks.length}</span>
+						</summary>
 
-					<ul class="checks">
-						{#each ci.checks as check (check.id + check.name)}
-							{@const icon = checkIcon(check.conclusion, check.status)}
-							<li class="check">
-								<span class="check-icon check-{icon}" aria-hidden="true">
-									<CiIcon status={icon} size={15} strokeWidth={2.25} />
-								</span>
-								<span class="check-name">{check.name}</span>
-								{#if check.conclusion}
-									<span class="check-conclusion">{check.conclusion.replace('_', ' ')}</span>
-								{/if}
-								{#if check.url}
-									<a class="check-link" href={check.url} target="_blank" rel="noopener noreferrer">
-										Details
-									</a>
-								{/if}
-							</li>
-						{/each}
-					</ul>
+						<ul class="rows">
+							{#each ci.checks as check (check.id + check.name)}
+								{@const icon = checkIcon(check.conclusion, check.status)}
+								<li class="row">
+									<span class="check-icon check-{icon}" aria-hidden="true">
+										<CiIcon status={icon} size={15} strokeWidth={2.25} />
+									</span>
+									<span class="row-title">{check.name}</span>
+									{#if check.conclusion}
+										<span class="check-conclusion">{check.conclusion.replace('_', ' ')}</span>
+									{/if}
+									{#if check.url}
+										<a class="row-link" href={check.url} target="_blank" rel="noopener noreferrer">
+											Details
+										</a>
+									{/if}
+								</li>
+							{/each}
+						</ul>
+					</details>
+				{/if}
+
+				{#if pr.commits > 0}
+					<details class="disclosure" bind:open={commitsOpen}>
+						<summary class="pill pill-neutral">
+							<span class="chevron" aria-hidden="true"><ChevronRight size={14} strokeWidth={2.5} /></span>
+							<GitCommitHorizontal size={16} strokeWidth={2.25} />
+							Commit history
+							<span class="pill-count">{pr.commits}</span>
+						</summary>
+
+						{#if commitsQuery.isPending}
+							<p class="rows-notice">Loading commits…</p>
+						{:else if commitsQuery.isError}
+							<p class="rows-notice error">{commitsQuery.error.message}</p>
+						{:else}
+							<ol class="timeline">
+								{#each commitDays as day (day.key)}
+									<li class="timeline-day">
+										<h3 class="timeline-row timeline-date">
+											{#if day.key === 'unknown'}
+												{day.label}
+											{:else}
+												<time datetime={day.key}>{day.label}</time>
+											{/if}
+										</h3>
+										<ol class="timeline-commits">
+											{#each day.commits as commit (commit.sha)}
+												<li class="timeline-row timeline-commit" class:head={commit.sha === pr.headSha}>
+													<span class="timeline-node" aria-hidden="true"></span>
+													<div class="commit-body">
+														<a class="commit-title" href={commit.url} target="_blank" rel="noopener noreferrer">
+															{commit.title}
+														</a>
+														<span class="commit-meta">
+															{#if commit.authorAvatar}
+																<img class="avatar" src={commit.authorAvatar} alt="" width="16" height="16" />
+															{/if}
+															{commit.author}
+															{#if commit.date}
+																<span aria-hidden="true">·</span>
+																<time datetime={commit.date} title={relativeTime(commit.date)}>{clockTime(commit.date)}</time>
+															{/if}
+														</span>
+													</div>
+													<code class="commit-sha">{commit.sha.slice(0, 7)}</code>
+												</li>
+											{/each}
+										</ol>
+									</li>
+								{/each}
+							</ol>
+							{#if commitsQuery.data.length < pr.commits}
+								<a class="rows-more" href="{pr.url}/commits" target="_blank" rel="noopener noreferrer">
+									View all {pr.commits} commits on GitHub
+								</a>
+							{/if}
+						{/if}
+					</details>
 				{/if}
 			</div>
 
@@ -343,11 +459,17 @@
 		border-radius: 6px;
 	}
 
-	.ci-section {
+	/* Checks and commit history: each a pill that expands into a bordered list. */
+	.disclosures {
+		--ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+		display: grid;
+		/* minmax(0) lets rows ellipsize instead of widening the column. */
+		grid-template-columns: minmax(0, 1fr);
+		gap: 0.6rem;
 		margin: 1.25rem 0 0;
 	}
 
-	.ci-summary {
+	.pill {
 		display: inline-flex;
 		align-items: center;
 		gap: 0.5rem;
@@ -357,27 +479,78 @@
 		border-radius: 8px;
 	}
 
-	.ci-summary.ci-loading {
+	summary.pill {
+		list-style: none;
+		cursor: pointer;
+		user-select: none;
+		transition: filter 0.12s;
+	}
+
+	summary.pill::-webkit-details-marker {
+		display: none;
+	}
+
+	summary.pill:hover {
+		filter: brightness(0.96);
+	}
+
+	summary.pill:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: 2px;
+	}
+
+	.pill-neutral {
 		color: var(--text-muted);
 		background: var(--surface-hover);
 	}
 
-	.ci-summary.ci-success {
+	.pill.ci-success {
 		color: #1a7f37;
 		background: rgba(26, 127, 55, 0.12);
 	}
 
-	.ci-summary.ci-failure {
+	.pill.ci-failure {
 		color: #cf222e;
 		background: rgba(207, 34, 46, 0.12);
 	}
 
-	.ci-summary.ci-pending {
+	.pill.ci-pending {
 		color: var(--attention);
 		background: color-mix(in srgb, var(--attention) 14%, transparent);
 	}
 
-	.checks {
+	.pill-count {
+		font-size: 0.78rem;
+		font-weight: 600;
+		font-variant-numeric: tabular-nums;
+		padding: 0.05rem 0.45rem;
+		border-radius: 999px;
+		background: color-mix(in srgb, currentColor 14%, transparent);
+	}
+
+	.chevron {
+		display: inline-flex;
+		margin-left: -0.2rem;
+		transition:
+			transform 200ms var(--ease-out),
+			scale 120ms ease-out;
+	}
+
+	.disclosure[open] .chevron {
+		transform: rotate(90deg);
+	}
+
+	summary.pill:active .chevron {
+		scale: 0.85;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.chevron {
+			transition: none;
+		}
+	}
+
+	.rows {
 		list-style: none;
 		margin: 0.75rem 0 0;
 		padding: 0;
@@ -386,7 +559,7 @@
 		overflow: hidden;
 	}
 
-	.check {
+	.row {
 		display: flex;
 		align-items: center;
 		gap: 0.6rem;
@@ -395,8 +568,18 @@
 		border-bottom: 1px solid var(--border);
 	}
 
-	.check:last-child {
+	.row:last-child {
 		border-bottom: none;
+	}
+
+	.rows-notice {
+		margin: 0.75rem 0 0;
+		color: var(--text-muted);
+		font-size: 0.88rem;
+	}
+
+	.rows-notice.error {
+		color: #cf222e;
 	}
 
 	.check-icon {
@@ -416,7 +599,7 @@
 		color: var(--attention);
 	}
 
-	.check-name {
+	.row-title {
 		flex: 1;
 		min-width: 0;
 		overflow: hidden;
@@ -433,15 +616,154 @@
 		flex-shrink: 0;
 	}
 
-	.check-link {
+	.row-link,
+	.rows-more {
 		flex-shrink: 0;
 		font-size: 0.82rem;
 		color: var(--accent);
 		text-decoration: none;
 	}
 
-	.check-link:hover {
+	.row-link:hover,
+	.commit-title:hover,
+	.rows-more:hover {
 		text-decoration: underline;
+	}
+
+	/* Commit history: a vertical rail through day headings, one node per commit. */
+	.timeline,
+	.timeline-commits {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+	}
+
+	.timeline {
+		--rail-x: 0.45rem;
+		--rail-w: 2px;
+		--node: 0.7rem;
+		--row-pad: 0.4rem;
+		margin-top: 0.75rem;
+	}
+
+	.timeline-row {
+		position: relative;
+		display: flex;
+		align-items: flex-start;
+		gap: 0.6rem;
+		padding: var(--row-pad) 0 var(--row-pad) 1.6rem;
+		font-size: 0.88rem;
+		line-height: 1.4;
+	}
+
+	/* Rail segment per row; `lh` keeps each node centered on its row's first line. */
+	.timeline-row::before {
+		content: '';
+		position: absolute;
+		left: calc(var(--rail-x) - var(--rail-w) / 2);
+		top: 0;
+		bottom: 0;
+		width: var(--rail-w);
+		background: var(--border);
+	}
+
+	/* The rail starts at the first day heading and ends at the oldest commit's node. */
+	.timeline > li:first-child > .timeline-date::before {
+		top: calc(var(--row-pad) + 0.5lh);
+	}
+
+	.timeline > li:last-child .timeline-commit:last-child::before {
+		bottom: auto;
+		height: calc(var(--row-pad) + 0.5lh);
+	}
+
+	.timeline-date {
+		margin: 0;
+		padding-top: calc(var(--row-pad) + 0.35rem);
+		font-size: 0.78rem;
+		font-weight: 600;
+		color: var(--text-muted);
+	}
+
+	.timeline > li:first-child > .timeline-date {
+		padding-top: var(--row-pad);
+	}
+
+	.timeline-date::after {
+		content: '';
+		position: absolute;
+		left: calc(var(--rail-x) - 0.2rem);
+		top: calc(var(--row-pad) + 0.5lh - 0.2rem);
+		width: 0.4rem;
+		height: 0.4rem;
+		border-radius: 999px;
+		background: var(--text-muted);
+	}
+
+	.timeline > li:not(:first-child) > .timeline-date::after {
+		top: calc(var(--row-pad) + 0.35rem + 0.5lh - 0.2rem);
+	}
+
+	.timeline-node {
+		position: absolute;
+		left: calc(var(--rail-x) - var(--node) / 2);
+		top: calc(var(--row-pad) + 0.5lh - var(--node) / 2);
+		width: var(--node);
+		height: var(--node);
+		box-sizing: border-box;
+		border-radius: 999px;
+		border: 2px solid var(--text-muted);
+		background: var(--surface);
+	}
+
+	.timeline-commit.head .timeline-node {
+		border-color: var(--accent);
+		background: var(--accent);
+	}
+
+	.commit-body {
+		flex: 1;
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 0.1rem;
+	}
+
+	.commit-title {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		color: var(--text);
+		font-weight: 500;
+		text-decoration: none;
+	}
+
+	.commit-meta {
+		display: flex;
+		align-items: center;
+		gap: 0.3rem;
+		font-size: 0.78rem;
+		color: var(--text-muted);
+		overflow: hidden;
+		white-space: nowrap;
+	}
+
+	.commit-meta .avatar {
+		flex-shrink: 0;
+	}
+
+	.commit-sha {
+		flex-shrink: 0;
+		font-size: 0.78rem;
+		color: var(--text-muted);
+		background: var(--surface-hover);
+		padding: 0.1rem 0.4rem;
+		border-radius: 4px;
+	}
+
+	.rows-more {
+		display: inline-block;
+		margin-top: 0.5rem;
 	}
 
 	.stats {

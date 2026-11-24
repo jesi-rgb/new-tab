@@ -5,6 +5,7 @@ import {
 	fetchCiStatus,
 	fetchDashboardUrl,
 	fetchPrRefs,
+	fetchPullRequestCommits,
 	fetchPullRequestDetail,
 	fetchPullRequests,
 	fetchStamped
@@ -100,6 +101,16 @@ export function prDetailQuery(owner: string, repo: string, number: number) {
 	return queryOptions({
 		queryKey: [GITHUB, 'detail', `${owner}/${repo}`, number],
 		queryFn: () => fetchPullRequestDetail(owner, repo, number, token)
+	});
+}
+
+// Keyed by head SHA so a push refetches the list.
+export function prCommitsQuery(repo: string, number: number, headSha: string) {
+	const { token } = settings.current;
+	const [owner, name] = repo.split('/') as [string, string];
+	return queryOptions({
+		queryKey: [GITHUB, 'commits', repo, number, headSha],
+		queryFn: () => fetchPullRequestCommits(owner, name, number, token)
 	});
 }
 

@@ -284,6 +284,61 @@ export async function fetchPullRequestDetail(
 	};
 }
 
+export type PrCommit = {
+	sha: string;
+	/** First line of the commit message. */
+	title: string;
+	url: string;
+	/** GitHub login, or the git author name when the email maps to no account. */
+	author: string;
+	authorAvatar: string | null;
+	date: string;
+};
+
+type PullCommitsResponse = {
+	sha: string;
+	html_url: string;
+	commit: {
+		message: string;
+		author: { name: string; date: string } | null;
+		committer: { date: string } | null;
+	};
+	author: { login: string; avatar_url: string } | null;
+}[];
+
+/** Commits fetched per PR; GitHub lists them oldest first and caps the endpoint at 250. */
+const PR_COMMITS_PAGE = 100;
+
+/**
+ * Fetch a pull request's commits, newest first. Only the first `PR_COMMITS_PAGE`
+ * commits are fetched; compare against `PullRequestDetail.commits` to detect more.
+ */
+export async function fetchPullRequestCommits(
+	owner: string,
+	repo: string,
+	number: number,
+	token: string
+): Promise<PrCommit[]> {
+	const res = await fetch(
+		`https://api.github.com/repos/${owner}/${repo}/pulls/${number}/commits?per_page=${PR_COMMITS_PAGE}`,
+		{ headers: githubHeaders(token) }
+	);
+	if (!res.ok) throw new Error(`Could not load commits (${res.status}).`);
+
+	const commits = (await res.json()) as PullCommitsResponse;
+	return commits
+		.map((c) => ({
+			sha: c.sha,
+			title: c.commit.message.split('\n', 1)[0],
+			url: c.html_url,
+			author: c.author?.login ?? c.commit.author?.name ?? 'unknown',
+			authorAvatar: c.author?.avatar_url ?? null,
+			// The committer date moves on rebase, so it matches the order the branch holds.
+			date: c.commit.committer?.date ?? c.commit.author?.date ?? ''
+		}))
+		.reverse();
+}
+
 type CheckRunsResponse = {
 	check_runs: {
 		id: number;
