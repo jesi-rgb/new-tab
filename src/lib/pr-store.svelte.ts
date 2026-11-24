@@ -10,6 +10,7 @@ import { groupStacks } from './stacks';
 import {
 	ciStatusQuery,
 	dashboardUrlQuery,
+	invalidateGitHub,
 	prListQuery,
 	prRefsQuery,
 	stampedQuery
@@ -53,7 +54,11 @@ export class PrStore {
 
 	prs = $derived(this.list.data ?? []);
 	stats = $derived(computeStats(this.prs));
-	loading = $derived(this.list.isFetching);
+	private refreshing = $state(false);
+	// Spin for a first load, a range change, or Refresh; background polls stay quiet.
+	loading = $derived(
+		this.list.isFetching && (this.list.isPending || this.list.isPlaceholderData || this.refreshing)
+	);
 	error = $derived(this.list.error?.message ?? '');
 	filter = $state<PrCategory | null>(null);
 	repoFilter = $state<string | null>(null);
@@ -126,6 +131,15 @@ export class PrStore {
 
 	filteredGroups = $derived(groupStacks(this.filteredPrs, this.refs));
 	reviewRequestedGroups = $derived(groupStacks(this.reviewRequestedPrs, this.refs));
+
+	async refresh() {
+		this.refreshing = true;
+		try {
+			await invalidateGitHub();
+		} finally {
+			this.refreshing = false;
+		}
+	}
 
 	toggleFilter(category: PrCategory) {
 		this.filter = this.filter === category ? null : category;

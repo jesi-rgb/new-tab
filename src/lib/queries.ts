@@ -5,6 +5,7 @@ import {
 	fetchCiStatus,
 	fetchDashboardUrl,
 	fetchPrRefs,
+	fetchPullRequestComments,
 	fetchPullRequestCommits,
 	fetchPullRequestDetail,
 	fetchPullRequests,
@@ -13,7 +14,8 @@ import {
 import { fetchWeather, searchLocation } from './weather';
 import { settings } from './settings.svelte';
 
-const MINUTE = 60_000;
+const SECOND = 1000;
+const MINUTE = 60 * SECOND;
 const DAY = 24 * 60 * MINUTE;
 
 export const queryClient = new QueryClient({
@@ -50,6 +52,13 @@ export function invalidateGitHub() {
 	return queryClient.invalidateQueries({ queryKey: [GITHUB] });
 }
 
+// Live GitHub data refetches every 10s while the tab is visible; hidden tabs pause
+// (`refetchIntervalInBackground` defaults off). Tokenless requests get 60 core and
+// 10 search calls an hour/minute, too few to poll, so only the Refresh button works.
+function pollInterval() {
+	return settings.current.token ? 10 * SECOND : false;
+}
+
 export function prListQuery() {
 	const { username, token, repos, prRange } = settings.current;
 	return queryOptions({
@@ -57,7 +66,8 @@ export function prListQuery() {
 		queryFn: () => fetchPullRequests(username, token, repos, prRange),
 		enabled: settings.configured,
 		// Keep the current list on screen while another range loads.
-		placeholderData: keepPreviousData
+		placeholderData: keepPreviousData,
+		refetchInterval: pollInterval
 	});
 }
 
@@ -65,7 +75,8 @@ export function prRefsQuery(pullUrl: string) {
 	const { token } = settings.current;
 	return queryOptions({
 		queryKey: [GITHUB, 'refs', pullUrl],
-		queryFn: () => fetchPrRefs(pullUrl, token)
+		queryFn: () => fetchPrRefs(pullUrl, token),
+		refetchInterval: pollInterval
 	});
 }
 
@@ -74,7 +85,8 @@ export function ciStatusQuery(repo: string, sha: string) {
 	const [owner, name] = repo.split('/') as [string, string];
 	return queryOptions({
 		queryKey: [GITHUB, 'ci', repo, sha],
-		queryFn: () => fetchCiStatus(owner, name, sha, token)
+		queryFn: () => fetchCiStatus(owner, name, sha, token),
+		refetchInterval: pollInterval
 	});
 }
 
@@ -83,7 +95,8 @@ export function dashboardUrlQuery(repo: string, number: number) {
 	const [owner, name] = repo.split('/') as [string, string];
 	return queryOptions({
 		queryKey: [GITHUB, 'dashboard', repo, number],
-		queryFn: () => fetchDashboardUrl(owner, name, number, token)
+		queryFn: () => fetchDashboardUrl(owner, name, number, token),
+		refetchInterval: pollInterval
 	});
 }
 
@@ -92,7 +105,8 @@ export function stampedQuery(repo: string, number: number) {
 	const [owner, name] = repo.split('/') as [string, string];
 	return queryOptions({
 		queryKey: [GITHUB, 'stamped', repo, number],
-		queryFn: () => fetchStamped(owner, name, number, token)
+		queryFn: () => fetchStamped(owner, name, number, token),
+		refetchInterval: pollInterval
 	});
 }
 
@@ -100,7 +114,8 @@ export function prDetailQuery(owner: string, repo: string, number: number) {
 	const { token } = settings.current;
 	return queryOptions({
 		queryKey: [GITHUB, 'detail', `${owner}/${repo}`, number],
-		queryFn: () => fetchPullRequestDetail(owner, repo, number, token)
+		queryFn: () => fetchPullRequestDetail(owner, repo, number, token),
+		refetchInterval: pollInterval
 	});
 }
 
@@ -111,6 +126,16 @@ export function prCommitsQuery(repo: string, number: number, headSha: string) {
 	return queryOptions({
 		queryKey: [GITHUB, 'commits', repo, number, headSha],
 		queryFn: () => fetchPullRequestCommits(owner, name, number, token)
+	});
+}
+
+// Keyed by the PR's `updatedAt`, which moves when someone comments.
+export function prCommentsQuery(repo: string, number: number, updatedAt: string) {
+	const { token } = settings.current;
+	const [owner, name] = repo.split('/') as [string, string];
+	return queryOptions({
+		queryKey: [GITHUB, 'comments', repo, number, updatedAt],
+		queryFn: () => fetchPullRequestComments(owner, name, number, token)
 	});
 }
 

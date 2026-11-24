@@ -68,6 +68,12 @@ type SearchResponse = {
 	items: SearchItem[];
 };
 
+// GitHub sends `Cache-Control: private, max-age=60`, so plain fetches come from the
+// browser cache for up to a minute, hiding updates from polls and Refresh. `no-cache`
+// revalidates by ETag instead; an unchanged resource costs a 304, which doesn't count
+// against the token's rate limit.
+const REVALIDATE: RequestInit = { cache: 'no-cache' };
+
 function repoFromUrl(repositoryUrl: string): string {
 	// https://api.github.com/repos/owner/name -> owner/name
 	return repositoryUrl.replace('https://api.github.com/repos/', '');
@@ -107,7 +113,7 @@ async function searchIssues(query: string, token: string): Promise<SearchItem[]>
 	};
 	if (token) headers.Authorization = `Bearer ${token}`;
 
-	const res = await fetch(url, { headers });
+	const res = await fetch(url, { ...REVALIDATE, headers });
 
 	if (!res.ok) {
 		let message = `GitHub API error (${res.status})`;
@@ -244,7 +250,7 @@ export async function fetchPullRequestDetail(
 	};
 	if (token) headers.Authorization = `Bearer ${token}`;
 
-	const res = await fetch(url, { headers });
+	const res = await fetch(url, { ...REVALIDATE, headers });
 
 	if (!res.ok) {
 		let message = `GitHub API error (${res.status})`;
@@ -321,7 +327,7 @@ export async function fetchPullRequestCommits(
 ): Promise<PrCommit[]> {
 	const res = await fetch(
 		`https://api.github.com/repos/${owner}/${repo}/pulls/${number}/commits?per_page=${PR_COMMITS_PAGE}`,
-		{ headers: githubHeaders(token) }
+		{ ...REVALIDATE, headers: githubHeaders(token) }
 	);
 	if (!res.ok) throw new Error(`Could not load commits (${res.status}).`);
 
@@ -337,6 +343,66 @@ export async function fetchPullRequestCommits(
 			date: c.commit.committer?.date ?? c.commit.author?.date ?? ''
 		}))
 		.reverse();
+}
+
+export type PrComment = {
+	/** `review` comments sit on a diff line; `conversation` ones on the PR thread. */
+	kind: 'conversation' | 'review';
+	/** Plain text of the comment; empty for image-only comments. */
+	text: string;
+	url: string;
+	author: string;
+	authorAvatar: string | null;
+	date: string;
+	/** File a review comment is attached to. */
+	path: string | null;
+};
+
+type CommentResponse = {
+	html_url: string;
+	body_text?: string;
+	user: { login: string; avatar_url: string } | null;
+	created_at: string;
+	path?: string;
+}[];
+
+/** Comments fetched per kind; compare against the detail counts to detect more. */
+const PR_COMMENTS_PAGE = 100;
+
+/**
+ * Fetch a pull request's conversation and review comments, newest first. Only the
+ * first `PR_COMMENTS_PAGE` of each kind are fetched.
+ */
+export async function fetchPullRequestComments(
+	owner: string,
+	repo: string,
+	number: number,
+	token: string
+): Promise<PrComment[]> {
+	// The text media type returns `body_text`: plain text, safe to render as-is.
+	const headers = { ...githubHeaders(token), Accept: 'application/vnd.github.text+json' };
+	const base = `https://api.github.com/repos/${owner}/${repo}`;
+	const load = async (url: string, kind: PrComment['kind']): Promise<PrComment[]> => {
+		const res = await fetch(`${url}?per_page=${PR_COMMENTS_PAGE}`, { ...REVALIDATE, headers });
+		if (!res.ok) throw new Error(`Could not load comments (${res.status}).`);
+		const comments = (await res.json()) as CommentResponse;
+		return comments.map((c) => ({
+			kind,
+			text: c.body_text?.trim() ?? '',
+			url: c.html_url,
+			author: c.user?.login ?? 'ghost',
+			authorAvatar: c.user?.avatar_url ?? null,
+			date: c.created_at,
+			path: c.path ?? null
+		}));
+	};
+
+	const [conversation, review] = await Promise.all([
+		load(`${base}/issues/${number}/comments`, 'conversation'),
+		load(`${base}/pulls/${number}/comments`, 'review')
+	]);
+	// ISO timestamps sort lexically.
+	return [...conversation, ...review].sort((a, b) => b.date.localeCompare(a.date));
 }
 
 type CheckRunsResponse = {
@@ -378,9 +444,13 @@ export async function fetchCiStatus(
 
 	const [checkRunsRes, statusRes] = await Promise.allSettled([
 		fetch(`https://api.github.com/repos/${owner}/${repo}/commits/${sha}/check-runs`, {
+			...REVALIDATE,
 			headers
 		}),
-		fetch(`https://api.github.com/repos/${owner}/${repo}/commits/${sha}/status`, { headers })
+		fetch(`https://api.github.com/repos/${owner}/${repo}/commits/${sha}/status`, {
+			...REVALIDATE,
+			headers
+		})
 	]);
 
 	const checks: CheckRun[] = [];
@@ -445,7 +515,7 @@ export async function fetchPrRefs(pullUrl: string, token: string): Promise<PrRef
 	};
 	if (token) headers.Authorization = `Bearer ${token}`;
 
-	const res = await fetch(pullUrl, { headers });
+	const res = await fetch(pullUrl, { ...REVALIDATE, headers });
 	if (!res.ok) return null;
 
 	const data = (await res.json()) as {
@@ -507,7 +577,7 @@ export async function fetchDashboardUrl(
 ): Promise<string | null> {
 	const res = await fetch(
 		`https://api.github.com/repos/${owner}/${repo}/issues/${number}/comments?per_page=100`,
-		{ headers: githubHeaders(token) }
+		{ ...REVALIDATE, headers: githubHeaders(token) }
 	);
 	if (!res.ok) return null;
 
@@ -546,7 +616,7 @@ export async function fetchStamped(
 ): Promise<boolean> {
 	const res = await fetch(
 		`https://api.github.com/repos/${owner}/${repo}/pulls/${number}/reviews?per_page=100`,
-		{ headers: githubHeaders(token) }
+		{ ...REVALIDATE, headers: githubHeaders(token) }
 	);
 	if (!res.ok) return false;
 

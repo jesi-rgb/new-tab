@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { createQuery } from '@tanstack/svelte-query';
-	import { relativeTime, type PullRequestDetail, type CiStatus, type PrCommit } from '$lib/github';
-	import { ciStatusQuery, dashboardUrlQuery, prCommitsQuery, prDetailQuery } from '$lib/queries';
-	import { ChevronRight, GitCommitHorizontal } from '@lucide/svelte';
+	import { relativeTime, type PullRequestDetail, type CiStatus } from '$lib/github';
+	import { ciStatusQuery, dashboardUrlQuery, prCommentsQuery, prCommitsQuery, prDetailQuery } from '$lib/queries';
+	import { ChevronRight, GitCommitHorizontal, MessageSquare } from '@lucide/svelte';
 	import DOMPurify from 'dompurify';
 	import CiIcon from '$lib/components/CiIcon.svelte';
 	import ImageLightbox from '$lib/components/ImageLightbox.svelte';
@@ -84,34 +84,40 @@
 	const dashboard = createQuery(() => dashboardUrlQuery(`${owner}/${repo}`, number));
 	const dashboardUrl = $derived(dashboard.data ?? null);
 
-	// Kept across PR switches (j/k). Commits are fetched on first expand only; the
-	// count in the summary comes from the detail query.
+	// Kept across PR switches (j/k). Commits and comments are fetched on first expand
+	// only; the counts in the summaries come from the detail query.
 	let checksOpen = $state(false);
 	let commitsOpen = $state(false);
+	let commentsOpen = $state(false);
 	const commitsQuery = createQuery(() => ({
 		...prCommitsQuery(`${owner}/${repo}`, number, pr?.headSha ?? ''),
 		enabled: pr !== null && commitsOpen
 	}));
+	const commentsQuery = createQuery(() => ({
+		...prCommentsQuery(`${owner}/${repo}`, number, pr?.updatedAt ?? ''),
+		enabled: pr !== null && commentsOpen
+	}));
+	const commentCount = $derived(pr ? pr.comments + pr.reviewComments : 0);
 
-	type CommitDay = { key: string; label: string; commits: PrCommit[] };
+	type Day<T> = { key: string; label: string; items: T[] };
 
 	function dayKey(d: Date): string {
 		return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 	}
 
-	// Commits arrive newest first, so groups come out newest day first.
-	function groupByDay(commits: PrCommit[]): CommitDay[] {
+	// Items arrive newest first, so groups come out newest day first.
+	function groupByDay<T extends { date: string }>(items: T[]): Day<T>[] {
 		const now = new Date();
 		const today = dayKey(now);
 		const yesterday = dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
-		const days: CommitDay[] = [];
-		for (const commit of commits) {
-			const d = new Date(commit.date);
+		const days: Day<T>[] = [];
+		for (const item of items) {
+			const d = new Date(item.date);
 			const valid = !Number.isNaN(d.getTime());
 			const key = valid ? dayKey(d) : 'unknown';
 			const last = days.at(-1);
 			if (last?.key === key) {
-				last.commits.push(commit);
+				last.items.push(item);
 				continue;
 			}
 			let label = 'Unknown date';
@@ -124,12 +130,17 @@
 					day: 'numeric',
 					year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric'
 				});
-			days.push({ key, label, commits: [commit] });
+			days.push({ key, label, items: [item] });
 		}
 		return days;
 	}
 
 	const commitDays = $derived(commitsQuery.data ? groupByDay(commitsQuery.data) : []);
+	const commentDays = $derived(commentsQuery.data ? groupByDay(commentsQuery.data) : []);
+
+	function fileName(path: string): string {
+		return path.slice(path.lastIndexOf('/') + 1);
+	}
 
 	function clockTime(iso: string): string {
 		const d = new Date(iso);
@@ -282,9 +293,9 @@
 												<time datetime={day.key}>{day.label}</time>
 											{/if}
 										</h3>
-										<ol class="timeline-commits">
-											{#each day.commits as commit (commit.sha)}
-												<li class="timeline-row timeline-commit" class:head={commit.sha === pr.headSha}>
+										<ol class="timeline-items">
+											{#each day.items as commit (commit.sha)}
+												<li class="timeline-row timeline-item" class:head={commit.sha === pr.headSha}>
 													<span class="timeline-node" aria-hidden="true"></span>
 													<div class="commit-body">
 														<a class="commit-title" href={commit.url} target="_blank" rel="noopener noreferrer">
@@ -311,6 +322,65 @@
 							{#if commitsQuery.data.length < pr.commits}
 								<a class="rows-more" href="{pr.url}/commits" target="_blank" rel="noopener noreferrer">
 									View all {pr.commits} commits on GitHub
+								</a>
+							{/if}
+						{/if}
+					</details>
+				{/if}
+
+				{#if commentCount > 0}
+					<details class="disclosure" bind:open={commentsOpen}>
+						<summary class="pill pill-neutral">
+							<span class="chevron" aria-hidden="true"><ChevronRight size={14} strokeWidth={2.5} /></span>
+							<MessageSquare size={16} strokeWidth={2.25} />
+							Comments
+							<span class="pill-count">{commentCount}</span>
+						</summary>
+
+						{#if commentsQuery.isPending}
+							<p class="rows-notice">Loading comments…</p>
+						{:else if commentsQuery.isError}
+							<p class="rows-notice error">{commentsQuery.error.message}</p>
+						{:else}
+							<ol class="timeline">
+								{#each commentDays as day (day.key)}
+									<li class="timeline-day">
+										<h3 class="timeline-row timeline-date">
+											{#if day.key === 'unknown'}
+												{day.label}
+											{:else}
+												<time datetime={day.key}>{day.label}</time>
+											{/if}
+										</h3>
+										<ol class="timeline-items">
+											{#each day.items as comment (comment.url)}
+												<li class="timeline-row timeline-item">
+													<span class="timeline-node" aria-hidden="true"></span>
+													<div class="commit-body">
+														<span class="comment-author">
+															{#if comment.authorAvatar}
+																<img class="avatar" src={comment.authorAvatar} alt="" width="16" height="16" />
+															{/if}
+															<strong>{comment.author}</strong>
+															<span aria-hidden="true">·</span>
+															<time datetime={comment.date} title={relativeTime(comment.date)}>{clockTime(comment.date)}</time>
+														</span>
+														<a class="comment-text" href={comment.url} target="_blank" rel="noopener noreferrer">
+															{comment.text || 'View comment'}
+														</a>
+													</div>
+													{#if comment.path}
+														<code class="commit-sha" title={comment.path}>{fileName(comment.path)}</code>
+													{/if}
+												</li>
+											{/each}
+										</ol>
+									</li>
+								{/each}
+							</ol>
+							{#if commentsQuery.data.length < commentCount}
+								<a class="rows-more" href={pr.url} target="_blank" rel="noopener noreferrer">
+									View all {commentCount} comments on GitHub
 								</a>
 							{/if}
 						{/if}
@@ -358,26 +428,17 @@
 
 <style>
 	.notice {
-		background: var(--surface);
-		border: 1px solid var(--border);
-		border-radius: var(--radius);
 		/* Extra top room clears the pane's floating prev/next/close toolbar. */
 		padding: 3.75rem 2rem 2rem;
 		text-align: center;
 		color: var(--text-muted);
-		box-shadow: var(--shadow);
 	}
 
 	.notice.error {
 		color: #cf222e;
-		border-color: #f5c6cb;
 	}
 
 	.pr-detail {
-		background: var(--surface);
-		border: 1px solid var(--border);
-		border-radius: var(--radius);
-		box-shadow: var(--shadow);
 		padding: 2rem 2.25rem;
 	}
 
@@ -459,7 +520,7 @@
 		border-radius: 6px;
 	}
 
-	/* Checks and commit history: each a pill that expands into a bordered list. */
+	/* Checks, commit history, and comments: each a pill that expands into a list. */
 	.disclosures {
 		--ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 		display: grid;
@@ -626,13 +687,14 @@
 
 	.row-link:hover,
 	.commit-title:hover,
+	.comment-text:hover,
 	.rows-more:hover {
 		text-decoration: underline;
 	}
 
-	/* Commit history: a vertical rail through day headings, one node per commit. */
+	/* Commits and comments: a vertical rail through day headings, one node per item. */
 	.timeline,
-	.timeline-commits {
+	.timeline-items {
 		list-style: none;
 		margin: 0;
 		padding: 0;
@@ -672,7 +734,7 @@
 		top: calc(var(--row-pad) + 0.5lh);
 	}
 
-	.timeline > li:last-child .timeline-commit:last-child::before {
+	.timeline > li:last-child .timeline-item:last-child::before {
 		bottom: auto;
 		height: calc(var(--row-pad) + 0.5lh);
 	}
@@ -716,7 +778,7 @@
 		background: var(--surface);
 	}
 
-	.timeline-commit.head .timeline-node {
+	.timeline-item.head .timeline-node {
 		border-color: var(--accent);
 		background: var(--accent);
 	}
@@ -748,8 +810,34 @@
 		white-space: nowrap;
 	}
 
-	.commit-meta .avatar {
+	.commit-meta .avatar,
+	.comment-author .avatar {
 		flex-shrink: 0;
+	}
+
+	.comment-author {
+		display: flex;
+		align-items: center;
+		gap: 0.3rem;
+		color: var(--text-muted);
+		overflow: hidden;
+		white-space: nowrap;
+	}
+
+	.comment-author strong {
+		color: var(--text);
+		font-weight: 600;
+	}
+
+	.comment-text {
+		display: -webkit-box;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 3;
+		line-clamp: 3;
+		overflow: hidden;
+		overflow-wrap: anywhere;
+		color: var(--text);
+		text-decoration: none;
 	}
 
 	.commit-sha {
@@ -759,6 +847,14 @@
 		background: var(--surface-hover);
 		padding: 0.1rem 0.4rem;
 		border-radius: 4px;
+	}
+
+	/* File chip on review comments; the full path is in its title. */
+	.commit-sha[title] {
+		max-width: 40%;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 
 	.rows-more {

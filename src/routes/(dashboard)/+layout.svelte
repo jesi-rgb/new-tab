@@ -3,7 +3,6 @@
 	import { page } from '$app/state';
 	import { settings } from '$lib/settings.svelte';
 	import { PrStore } from '$lib/pr-store.svelte';
-	import { invalidateGitHub } from '$lib/queries';
 	import SetupModal from '$lib/components/SetupModal.svelte';
 	import PrItem from '$lib/components/PrItem.svelte';
 	import { ChevronDown, ChevronRight, ChevronUp, Layers, X } from '@lucide/svelte';
@@ -100,7 +99,7 @@
 
 <svelte:window onkeydown={onKeydown} />
 
-<SetupModal bind:open={setupOpen} onsaved={invalidateGitHub} />
+<SetupModal bind:open={setupOpen} onsaved={() => prStore.refresh()} />
 
 {#snippet prGroups(groups: PrGroup[])}
 	{#each groups as group (group.key)}
@@ -184,7 +183,7 @@
 					{/each}
 				</select>
 			</h2>
-			<button class="refresh" onclick={invalidateGitHub} disabled={prStore.loading}>
+			<button class="refresh" onclick={() => prStore.refresh()} disabled={prStore.loading}>
 				<svg
 					width="15"
 					height="15"
@@ -356,8 +355,12 @@
 		overflow-y: auto;
 		/* No overscroll containment: once the pane hits its end, scrolling must
 		   chain to the page so the sticky pane can rise fully into view. */
-		padding-bottom: 1.5rem;
+		/* The card chrome lives on the scroll container itself: on an inner
+		   element the border and shadow would scroll away and be clipped. */
+		background: var(--surface);
+		border: 1px solid var(--border);
 		border-radius: var(--radius);
+		box-shadow: var(--shadow);
 		/* Opening is occasional and pointer-driven, so it earns some motion:
 		   a drawer-like slide with a blur that resolves as it settles. Keyboard
 		   PR switches reuse this element and never replay it. */
