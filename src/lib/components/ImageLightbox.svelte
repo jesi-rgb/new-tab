@@ -10,6 +10,13 @@
 	const zoomFrom = $derived(prefersReducedMotion.current ? 1 : 0.96);
 
 	const focusOnMount = (node: HTMLElement) => node.focus();
+
+	// Mounted inside the sticky PR pane, whose stacking context would cap our
+	// z-index below the list's raised rows (branch, indicators). Escape to <body>.
+	const portal = (node: HTMLElement) => {
+		document.body.appendChild(node);
+		return () => node.remove();
+	};
 </script>
 
 <!-- Modal: keys never reach the window-level PR shortcuts (j/k/arrows) underneath. -->
@@ -17,6 +24,7 @@
 
 <div
 	class="backdrop"
+	{@attach portal}
 	role="dialog"
 	aria-modal="true"
 	aria-label={alt || 'Image'}
@@ -46,6 +54,8 @@
 		display: grid;
 		place-items: center;
 		padding: 2rem;
+		/* Darkening alone leaves the page text sharp enough to compete with the image. */
+		backdrop-filter: blur(6px);
 		background: rgba(0, 0, 0, 0.72);
 		cursor: zoom-out;
 	}
