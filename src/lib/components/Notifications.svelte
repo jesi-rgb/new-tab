@@ -310,7 +310,11 @@
 		box-shadow: 0 0 0 2px var(--surface);
 	}
 
+	/* The panel is read, not glanced at: its secondary text (meta, quotes,
+	   counts, footer) runs one step darker than the app-wide grays. */
 	.panel {
+		--text-muted: #636369;
+		--text-subtle: #8a8a8f;
 		position: absolute;
 		top: calc(100% + 0.5rem);
 		right: 0;
@@ -332,6 +336,13 @@
 		@starting-style {
 			opacity: 0;
 			transform: translateY(-4px) scale(0.98);
+		}
+	}
+
+	@media (prefers-color-scheme: dark) {
+		.panel {
+			--text-muted: #a8a8ae;
+			--text-subtle: #8a8a8f;
 		}
 	}
 
