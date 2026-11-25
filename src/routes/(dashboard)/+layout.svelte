@@ -11,6 +11,8 @@
 	import WeatherWidget from '$lib/components/WeatherWidget.svelte';
 	import Notifications from '$lib/components/Notifications.svelte';
 	import { PR_RANGES, prPath, type PrRange } from '$lib/github';
+	import { prefersReducedMotion } from 'svelte/motion';
+	import type { TransitionConfig } from 'svelte/transition';
 
 	let { children } = $props();
 
@@ -22,6 +24,17 @@
 	// Gmail-style split: a PR route renders in a side pane beside the list.
 	const detailOpen = $derived(page.params.number !== undefined);
 	let pane = $state<HTMLElement>();
+
+	// The widening list pushes the pane out through the grid (see main/.detail
+	// CSS); this only fades it over that same 170ms, so it stays visible while
+	// it's pushed rather than vanishing first. Linear: the push sets the pace.
+	function paneOut(_node: Element): TransitionConfig {
+		const still = prefersReducedMotion.current;
+		return {
+			duration: 170,
+			css: (t, u) => (still ? `opacity: ${t}` : `opacity: ${t}; filter: blur(${u * 3}px)`)
+		};
+	}
 
 	// Prev/next follow what's on screen: review requests first, then the main
 	// list, skipping PRs folded inside collapsed stacks.
@@ -40,6 +53,8 @@
 	// the selected row in view when stepping with the keyboard.
 	$effect(() => {
 		void page.url.pathname;
+		// Closing: the outgoing pane stays where it was while it animates away.
+		if (!detailOpen) return;
 		pane?.scrollTo({ top: 0 });
 		document.querySelector('.pr.active')?.scrollIntoView({ block: 'nearest' });
 	});
@@ -306,7 +321,12 @@
 	</section>
 
 	{#if detailOpen}
-		<aside class="detail" aria-label="Pull request details" bind:this={pane}>
+		<aside
+			class="detail"
+			aria-label="Pull request details"
+			bind:this={pane}
+			out:paneOut
+		>
 			<div class="pane-tools">
 				<nav class="tools" aria-label="Pull request navigation">
 					<a
@@ -343,26 +363,48 @@
 </main>
 
 <style>
+	/* Closed and split both use two tracks summing to 5fr, so the list's width
+	   interpolates linearly instead of snapping. The pane rides the second
+	   track's leading edge (see .detail): opening, it pushes the list over;
+	   closing, the widening list pushes it back out. */
 	main {
 		max-width: 1600px;
 		margin: 0 auto;
 		padding: 1rem 2.5rem 4rem;
 		display: grid;
-		grid-template-columns: minmax(0, 1fr);
+		grid-template-columns: minmax(0, 5fr) minmax(0, 0fr);
 		align-items: start;
-		column-gap: 1.5rem;
-		transition: filter 0.2s;
+		column-gap: 0;
+		/* Lets .detail size itself to its settled column via cqw. */
+		container-type: inline-size;
+		/* The pane's not-yet-arrived part hangs past the edge: hide it without a
+		   horizontal scrollbar. `clip` (not `hidden`) keeps the pane sticky. */
+		overflow-x: clip;
+		transition:
+			filter 0.2s,
+			grid-template-columns 170ms cubic-bezier(0.32, 0.72, 0, 1),
+			column-gap 170ms cubic-bezier(0.32, 0.72, 0, 1);
 	}
 
 	/* The list gets the larger share: its rows carry title, branch and three
 	   action buttons, while the detail pane is mostly a single column. */
 	main.split {
 		grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+		column-gap: 1.5rem;
+		transition-duration: 0.2s, 200ms, 200ms;
 	}
 
 	.detail {
 		position: sticky;
 		top: 1rem;
+		/* Above the list rows' raised controls (z-index 1) wherever the pane
+		   overlaps the list instead of riding beside it (narrow, reduced motion). */
+		z-index: 2;
+		/* Always the settled split width (the 2fr track), pinned to the track's
+		   start: the grid moves it in lockstep with the list's edge, in the same
+		   layout pass, and its content never re-wraps. */
+		justify-self: start;
+		width: calc((100cqw - 1.5rem) * 0.4);
 		max-height: calc(100dvh - 2rem);
 		overflow-y: auto;
 		/* No overscroll containment: once the pane hits its end, scrolling must
@@ -373,18 +415,15 @@
 		border: 1px solid var(--border);
 		border-radius: var(--radius);
 		box-shadow: var(--shadow);
-		/* Opening is occasional and pointer-driven, so it earns some motion:
-		   a drawer-like slide with a blur that resolves as it settles. Keyboard
-		   PR switches reuse this element and never replay it. */
+		/* The grid supplies the motion; the card itself only resolves from a
+		   soft blur. Keyboard PR switches reuse this element and never replay it. */
 		transition:
-			opacity 260ms cubic-bezier(0.23, 1, 0.32, 1),
-			transform 260ms cubic-bezier(0.32, 0.72, 0, 1),
-			filter 260ms cubic-bezier(0.23, 1, 0.32, 1);
+			opacity 160ms cubic-bezier(0.23, 1, 0.32, 1),
+			filter 160ms cubic-bezier(0.23, 1, 0.32, 1);
 
 		@starting-style {
 			opacity: 0;
-			transform: translateX(32px) scale(0.98);
-			filter: blur(4px);
+			filter: blur(3px);
 		}
 	}
 
@@ -884,7 +923,14 @@
 	}
 
 	@media (prefers-reduced-motion: reduce) {
+		main {
+			transition-property: filter;
+		}
+
+		/* The grid snaps, so a closing pane would vanish past the edge at once:
+		   keep it in place to fade over the list instead. */
 		.detail {
+			justify-self: end;
 			transition-property: opacity;
 		}
 	}
@@ -899,8 +945,14 @@
 			display: none;
 		}
 
+		/* In flow with the page, but still positioned so z-index keeps a closing
+		   pane above the list it fades over. The grid snaps between one and two
+		   tracks here, so the pane stays put instead of riding the track edge. */
 		.detail {
-			position: static;
+			position: relative;
+			top: auto;
+			justify-self: end;
+			width: 100cqw;
 			max-height: none;
 			overflow: visible;
 		}
