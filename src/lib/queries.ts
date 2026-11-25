@@ -53,11 +53,11 @@ export function invalidateGitHub() {
 	return queryClient.invalidateQueries({ queryKey: [GITHUB] });
 }
 
-// Live GitHub data refetches every 10s while the tab is visible; hidden tabs pause
+// Live GitHub data refetches every 30s while the tab is visible; hidden tabs pause
 // (`refetchIntervalInBackground` defaults off). Tokenless requests get 60 core and
 // 10 search calls an hour/minute, too few to poll, so only the Refresh button works.
 function pollInterval() {
-	return settings.current.token ? 10 * SECOND : false;
+	return settings.current.token ? 30 * SECOND : false;
 }
 
 export function prListQuery() {
