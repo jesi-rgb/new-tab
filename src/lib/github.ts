@@ -593,6 +593,8 @@ export async function fetchDashboardUrl(
 
 type PullReviewResponse = {
 	body: string | null;
+	/** PR head when the review was submitted; null if that commit is gone. */
+	commit_id: string | null;
 }[];
 
 // Teammates stamp a PR by submitting a review whose body carries both
@@ -605,13 +607,15 @@ export function isStampBody(body: string): boolean {
 }
 
 /**
- * Whether any submitted review on the PR carries a reviewed-by + approved-by
- * stamp. Plain PR comments never count.
+ * Whether a submitted review on the PR's current head carries a reviewed-by +
+ * approved-by stamp. Any commit pushed after the stamp, a rebase included, moves
+ * the head and voids it. Plain PR comments never count.
  */
 export async function fetchStamped(
 	owner: string,
 	repo: string,
 	number: number,
+	headSha: string,
 	token: string
 ): Promise<boolean> {
 	const res = await fetch(
@@ -621,7 +625,7 @@ export async function fetchStamped(
 	if (!res.ok) return false;
 
 	const reviews = (await res.json()) as PullReviewResponse;
-	return reviews.some((r) => r.body && isStampBody(r.body));
+	return reviews.some((r) => r.commit_id === headSha && r.body && isStampBody(r.body));
 }
 
 export function relativeTime(iso: string): string {

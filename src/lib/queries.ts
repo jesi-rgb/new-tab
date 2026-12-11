@@ -101,12 +101,13 @@ export function dashboardUrlQuery(repo: string, number: number) {
 	});
 }
 
-export function stampedQuery(repo: string, number: number) {
+// Keyed by head SHA: a push voids earlier stamps.
+export function stampedQuery(repo: string, number: number, headSha: string) {
 	const { token } = settings.current;
 	const [owner, name] = repo.split('/') as [string, string];
 	return queryOptions({
-		queryKey: [GITHUB, 'stamped', repo, number],
-		queryFn: () => fetchStamped(owner, name, number, token),
+		queryKey: [GITHUB, 'stamped', repo, number, headSha],
+		queryFn: () => fetchStamped(owner, name, number, headSha, token),
 		refetchInterval: pollInterval
 	});
 }

@@ -91,11 +91,12 @@ export class PrStore {
 		};
 	});
 
-	// Reviewed-by + approved-by stamp from a teammate's review.
+	// Reviewed-by + approved-by stamp from a teammate's review on the current head,
+	// so it runs once refs are in.
 	stamped = createQueries(() => {
-		const prs = this.prs.filter(isLive);
+		const prs = this.prs.filter((pr) => isLive(pr) && this.refs[pr.id]);
 		return {
-			queries: prs.map((pr) => stampedQuery(pr.repo, pr.number)),
+			queries: prs.map((pr) => stampedQuery(pr.repo, pr.number, this.refs[pr.id]!.sha)),
 			combine: (results) => byPrId(prs, results)
 		};
 	});
